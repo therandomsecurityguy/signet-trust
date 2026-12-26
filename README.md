@@ -77,6 +77,8 @@ Then attach `signet-trust.com` as a custom domain on the project.
 
 The visual identity follows the Signet lockup: ink navy (`#0D1A22`), cream
 paper (`#F5F1E6`), wax-seal red (`#B5402D`), with the seal mark redrawn as
-inline SVG. Type: Bricolage Grotesque for display, Hanken Grotesk for body,
-JetBrains Mono for code and kickers. No frameworks, no gradients, no
-tracking.
+inline SVG. The design language is "a registry of record": Source Serif 4
+for display type, Hanken Grotesk for body, JetBrains Mono for labels and
+code, square corners, hairline and double rules like a legal document,
+registry-style numbered entries instead of card grids. No frameworks, no
+gradients, no tracking.

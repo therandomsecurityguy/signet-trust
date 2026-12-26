@@ -38,32 +38,37 @@ function withScript(html) {
 
 function heroSection() {
   return `<section class="hero">
-  <div class="shell hero-grid">
-    <div>
-      <p class="kicker">Open source · Graph-first semantic governance</p>
-      <h1>The <em>seal of approval</em> for agents and skills.</h1>
-      <p class="lede">Signet governs meaning, release state, and evidence. Every trusted publication of an agent or skill is cryptographically signed, transparency-logged, and replayable — loadable by humans and AI agents alike.</p>
-      <div class="hero-ctas">
-        <a class="btn btn-primary btn-lg" href="/docs/local-demo/">Get started</a>
-        <a class="btn btn-outline-dark btn-lg" href="/download/">Download</a>
-      </div>
-      <div class="hero-pills">
-        <span class="pill">SHACL</span>
-        <span class="pill">Merkle log</span>
-        <span class="pill">PROV-O</span>
-        <span class="pill">ML-DSA-65</span>
-        <span class="pill">MCP</span>
-        <span class="pill">TUF</span>
-        <span class="pill">in-toto / SLSA</span>
+  <div class="shell">
+    <div class="cert">
+      <div class="cert-inner">
+        <div class="cert-head">
+          <span>Registry of governed artifacts</span>
+          <span class="cert-wax">Open source · BSD-3-Clause</span>
+          <span>signet-trust.com</span>
+        </div>
+        <div class="cert-grid">
+          <div>
+            <h1>The <em>seal of approval</em> for agents and skills.</h1>
+            <p class="lede">Signet governs meaning, release state, and evidence. Every trusted publication of an agent or skill is cryptographically signed, transparency-logged, and replayable — loadable by humans and AI agents alike.</p>
+            <div class="hero-ctas">
+              <a class="btn btn-primary" href="/docs/local-demo/">Get started</a>
+              <a class="btn btn-outline-dark" href="/download/">Download</a>
+            </div>
+            <p class="spec-strip">
+              <b>SHA-256</b> · <b>RFC 8785</b> (JCS) · <b>RDFC-1.0</b> · <b>RFC 6962</b> ·
+              <b>ML-DSA-65</b> (FIPS 204) · <b>PROV-O</b> · <b>W3C SHACL</b> · <b>C2SP tlog-tiles</b> · <b>MCP</b>
+            </p>
+          </div>
+          <div class="hero-seal" aria-hidden="true">${sealMark({})}</div>
+        </div>
       </div>
     </div>
-    <div class="hero-seal" aria-hidden="true">${sealMark({})}</div>
   </div>
 </section>`;
 }
 
 function trustSection() {
-  const cards = [
+  const rows = [
     {
       n: "01",
       t: "Durable identity, immutable releases",
@@ -107,54 +112,47 @@ function trustSection() {
       l: "Trust posture",
     },
   ];
-  const html = cards
+  const html = rows
     .map(
-      (c) => `<a class="card" href="${c.href}">
-    <span class="card-num">${c.n}</span>
-    <h3>${c.t}</h3>
-    <p>${c.d}</p>
-    <span class="card-link">${c.l}</span>
+      (r) => `<a class="ledger-row" href="${r.href}">
+    <span class="ledger-num">${r.n}</span>
+    <span class="ledger-title">${r.t}</span>
+    <span class="ledger-desc">${r.d}<span class="ledger-link">${r.l}</span></span>
   </a>`
     )
     .join("");
-  return `<section class="section section-dark">
+  return `<section class="section">
   <div class="shell">
     <div class="section-head">
-      <p class="kicker">Zero trust for agent artifacts</p>
+      <p class="kicker">What a governed publication carries</p>
       <h2>Trust is evidence, not opinion.</h2>
       <p class="sub">Useful agent files, skills, and process knowledge proliferate faster than governance. Signet gives humans and agents one governed source of truth for discovery, loading, provenance, lifecycle, and certification.</p>
     </div>
-    <div class="card-grid cols-3">${html}</div>
+    <div class="ledger">${html}</div>
   </div>
 </section>`;
 }
 
 function flowSection() {
   const steps = ["discover", "inspect", "load", "trust", "use", "certify", "recertify"];
-  const flow = steps
-    .map(
-      (s, i) =>
-        `<span class="flow-step${s === "trust" ? " trust" : ""}">${s}</span>${
-          i < steps.length - 1 ? '<span class="flow-arrow" aria-hidden="true">→</span>' : ""
-        }`
-    )
+  const line = steps
+    .map((s, i) => `<span class="step${s === "trust" ? " step-trust" : ""}">${s}</span>${i < steps.length - 1 ? '<span class="sep" aria-hidden="true">→</span>' : ""}`)
     .join("");
-  return `<section class="section section-dark" style="padding-top:0">
+  return `<section class="section-tight" style="padding-top:0">
   <div class="shell">
-    <div class="section-head">
-      <p class="kicker">The happy path</p>
-      <h2>One governed path from discovery to certification.</h2>
-      <p class="sub">The intended lifecycle for every skill and agent that enters the registry — each step produces evidence the next one can check.</p>
+    <hr class="doc-rule">
+    <div class="lifecycle-line">${line}</div>
+    <div class="lifecycle-note">
+      <span>Recertification expires, revalidates, and can be scheduled — so trust decays deliberately instead of silently.</span>
+      <a href="/docs/governance-model/">The governance model</a>
     </div>
-    <div class="flow">${flow}</div>
-    <p class="arch-caption">Recertification expires, revalidates, and can be scheduled — so trust decays deliberately instead of silently. <a href="/docs/governance-model/">Read the governance model →</a></p>
   </div>
 </section>`;
 }
 
 function quickstartSection() {
   const term = terminal({
-    title: "quickstart — no Docker, no AWS, no Kubernetes",
+    title: "Plate I — bring the registry up",
     lines: [
       "# requires Node.js 24+",
       "for d in service/api service/mcp service/webapp/knowledge-manager client/registry-cli; do",
@@ -175,30 +173,37 @@ function quickstartSection() {
       <p class="sub">The demo boots the management API, the AI-facing MCP gateway, and the web console against local SQLite, JSON-file graph, and filesystem CAS backends — then seeds a blessed demo pack: one agent and two published skills validated through W3C SHACL.</p>
     </div>
     ${term}
-    <p class="arch-caption" style="margin-top:20px">
-      <a href="/docs/local-demo/">Full local demo walkthrough</a> ·
-      <a href="/docs/blessed-demo-path/">the blessed demo path</a> ·
-      <a href="${GITHUB}/blob/main/DEMO.md">recorded demo story</a>
+    <p class="plate-caption">
+      <span class="plate-no">Plate I</span>
+      <span>
+        <a href="/docs/local-demo/">Full local demo walkthrough</a> ·
+        <a href="/docs/blessed-demo-path/">the blessed demo path</a> ·
+        <a href="${GITHUB}/blob/main/DEMO.md">recorded demo story</a>
+      </span>
     </p>
   </div>
 </section>`;
 }
 
 function demoSection() {
-  return `<section class="section section-rule">
+  return `<section class="section" style="padding-top:0">
   <div class="shell">
     <div class="section-head">
       <p class="kicker">See it run</p>
       <h2>Policy registration, a rejected draft, a verified publication.</h2>
       <p class="sub">The recorded walkthrough covers the whole loop: register a SHACL policy, watch a draft get rejected, publish with verified signatures, and inspect everything in the web console.</p>
     </div>
-    <figure class="demo-frame">
-      <figcaption class="demo-bar"><span class="t-dot"></span><span class="t-dot"></span><span class="t-dot"></span><span class="demo-url">signet knowledge-manager — localhost:3200</span></figcaption>
-      <img src="/docs-demo/signet-demo.gif" alt="Recorded Signet demo: policy registration, rejected draft, verified publication, and the web console" loading="lazy">
+    <figure class="exhibit">
+      <div class="exhibit-inner">
+        <div class="exhibit-bar">
+          <span class="exhibit-url">signet knowledge-manager — localhost:3200</span>
+        </div>
+        <img src="/docs-demo/signet-demo.gif" alt="Recorded Signet demo: policy registration, rejected draft, verified publication, and the web console" loading="lazy">
+      </div>
     </figure>
-    <p class="arch-caption" style="margin-top:18px">
-      Full video: <a href="${GITHUB}/blob/main/docs/demo/signet-demo.mp4">signet-demo.mp4</a> ·
-      <a href="/docs/blessed-demo-path/">run it yourself</a>
+    <p class="plate-caption">
+      <span class="plate-no">Exhibit A</span>
+      <span>Full video: <a href="${GITHUB}/blob/main/docs/demo/signet-demo.mp4">signet-demo.mp4</a> · <a href="/docs/blessed-demo-path/">run it yourself</a></span>
     </p>
   </div>
 </section>`;
@@ -252,41 +257,53 @@ function archSection() {
 }
 
 function examplesTeaserSection() {
-  const cards = [
+  const rows = [
     {
+      n: "01",
       t: "Run the blessed demo",
       d: "Boot the whole registry locally and seed a governed demo pack — no cloud account required.",
       href: "/examples/#run-the-blessed-demo",
     },
     {
+      n: "02",
       t: "Verify a publication",
       d: "Recompute canonical digests, check detached signatures, and require ML-DSA-65 coverage — client-side, exit non-zero on failure.",
       href: "/examples/#verify-before-you-trust",
     },
     {
+      n: "03",
       t: "Transparency proofs",
       d: "Seed a witness quorum, observe gossip, and replay inclusion proofs against the append-only governance log.",
       href: "/examples/#transparency-proofs",
     },
+    {
+      n: "04",
+      t: "Gate publications with SHACL policy",
+      d: "Register a post-quantum gate that blocks certification without a verified ML-DSA-65 signature.",
+      href: "/examples/#policy-gates",
+    },
   ];
-  const html = cards
+  const html = rows
     .map(
-      (c) => `<a class="card" href="${c.href}">
-    <h3>${c.t}</h3>
-    <p>${c.d}</p>
-    <span class="card-link">Walk through it</span>
-  </a>`
+      (r) => `<li><a href="${r.href}">
+    <span class="n">${r.n}</span>
+    <span class="t">${r.t}</span>
+    <span class="d">${r.d}</span>
+  </a></li>`
     )
     .join("");
-  return `<section class="section">
+  return `<section class="section-tight">
   <div class="shell">
     <div class="section-head">
       <p class="kicker">Examples</p>
       <h2>Proof over promises.</h2>
-      <p class="sub">Every example is a command you can run against a real registry, ending in something checkable.</p>
+      <p class="sub">Every example is a command you can run against a real registry, ending in something checkable — a verdict, a proof, a digest, a non-zero exit code.</p>
     </div>
-    <div class="card-grid cols-3">${html}</div>
-    <p class="arch-caption" style="margin-top:22px"><a href="/examples/">All examples →</a></p>
+    <ul class="doc-list">${html}</ul>
+    <p class="plate-caption" style="margin-top:20px">
+      <span class="plate-no">Index</span>
+      <a href="/examples/">All examples</a>
+    </p>
   </div>
 </section>`;
 }
@@ -296,9 +313,9 @@ function buildHome() {
     heroSection() +
     trustSection() +
     flowSection() +
+    archSection() +
     quickstartSection() +
     demoSection() +
-    archSection() +
     examplesTeaserSection();
   return withScript(
     pageShell({
@@ -318,7 +335,7 @@ function buildHome() {
 
 function exampleBlock({ id, n, t, d, code, lang, more, moreHref }) {
   return `<div class="example-block" id="${id}">
-  <h3><span class="card-num">${n}</span>${t}</h3>
+  <h3><span class="plate-no">${n}</span>${t}</h3>
   <p>${d}</p>
   <pre><code class="language-${lang}">${code}</code></pre>
   <a class="more" href="${moreHref}">${more}</a>
@@ -442,11 +459,11 @@ http://localhost:3000
   <div class="shell">
     ${kicker("Examples")}
     <h1>Proof over promises.</h1>
-    <p>Each walkthrough ends in something checkable — a verdict, a proof, a digest, a non-zero exit code. Run them against a local registry first, then against yours.</p>
+    <p class="sub">Each walkthrough ends in something checkable — a verdict, a proof, a digest, a non-zero exit code. Run them against a local registry first, then against yours.</p>
   </div>
 </section>
-<section class="section-tight">
-  <div class="shell">
+<section class="doc-index">
+  <div class="shell examples-list">
   ${blocks.join("\n")}
   </div>
 </section>`;
@@ -472,63 +489,73 @@ function buildDownload() {
   <div class="shell">
     ${kicker("Download")}
     <h1>Get Signet.</h1>
-    <p>Release-tagged, immutable, digest-pinned artifacts only — container images signed keyless with cosign, build-provenance attestations, and SPDX SBOMs. Verify before you pin.</p>
+    <p class="sub">Release-tagged, immutable, digest-pinned artifacts only — container images signed keyless with cosign, build-provenance attestations, and SPDX SBOMs. Verify before you pin.</p>
   </div>
 </section>
 
-<section class="section-tight">
-  <div class="shell dl-grid">
+<section class="doc-index">
+  <div class="shell">
 
-    <div class="dl-card">
+    <div class="dl-table">
+    <div class="dl-row">
       <span class="dl-kind">Source</span>
-      <h3>GitHub</h3>
-      <p>Clone the repository and run the local demo with Node.js 24+. No cloud account, no static credentials.</p>
-      <code>git clone https://github.com/therandomsecurityguy/signet</code>
-      <div class="dl-links">
-        <a href="${GITHUB}" rel="noopener">Repository</a>
-        <a href="${GITHUB}/releases" rel="noopener">Releases</a>
+      <div class="dl-main">
+        <h3>GitHub</h3>
+        <p>Clone the repository and run the local demo with Node.js 24+. No cloud account, no static credentials.</p>
+        <code>git clone https://github.com/therandomsecurityguy/signet</code>
+        <div class="dl-links">
+          <a href="${GITHUB}" rel="noopener">Repository</a>
+          <a href="${GITHUB}/releases" rel="noopener">Releases</a>
+        </div>
       </div>
     </div>
 
-    <div class="dl-card">
+    <div class="dl-row">
       <span class="dl-kind">Containers</span>
-      <h3>GHCR images</h3>
-      <p>Release workflow publishes immutable, digest-pinned images for api, mcp, webapp, and the tessera-sidecar.</p>
-      <code>ghcr.io/therandomsecurityguy/signet/{api,mcp,webapp,tessera-sidecar}</code>
-      <div class="dl-links">
-        <a href="${GITHUB}/pkgs/container%2Fsignet" rel="noopener">Packages</a>
-        <a href="/docs/runbooks/deploy/">Deploy runbook</a>
+      <div class="dl-main">
+        <h3>GHCR images</h3>
+        <p>Release workflow publishes immutable, digest-pinned images for api, mcp, webapp, and the tessera-sidecar.</p>
+        <code>ghcr.io/therandomsecurityguy/signet/{api,mcp,webapp,tessera-sidecar}</code>
+        <div class="dl-links">
+          <a href="${GITHUB}/pkgs/container%2Fsignet" rel="noopener">Packages</a>
+          <a href="/docs/runbooks/deploy/">Deploy runbook</a>
+        </div>
       </div>
     </div>
 
-    <div class="dl-card">
+    <div class="dl-row">
       <span class="dl-kind">Kubernetes</span>
-      <h3>Helm chart</h3>
-      <p>The <code style="font-size:12px">charts/signet</code> chart ships with every release, alongside Terraform modules for the AWS/EKS path.</p>
-      <code>helm install signet charts/signet</code>
-      <div class="dl-links">
-        <a href="${GITHUB}/tree/main/charts/signet" rel="noopener">Chart source</a>
-        <a href="/docs/runbooks/deploy/">Deploy runbook</a>
+      <div class="dl-main">
+        <h3>Helm chart</h3>
+        <p>The <code style="font-size:12px">charts/signet</code> chart ships with every release, alongside Terraform modules for the AWS/EKS path.</p>
+        <code>helm install signet charts/signet</code>
+        <div class="dl-links">
+          <a href="${GITHUB}/tree/main/charts/signet" rel="noopener">Chart source</a>
+          <a href="/docs/runbooks/deploy/">Deploy runbook</a>
+        </div>
       </div>
     </div>
 
-    <div class="dl-card">
+    <div class="dl-row">
       <span class="dl-kind">Clients</span>
-      <h3>SDKs &amp; CLI</h3>
-      <p>Typed read-first SDKs and the registry-operator CLI, published through a staged npm run with maintainer approval.</p>
-      <code>npm install @signet-registry/sdk @signet-registry/operator</code>
-      <div class="dl-links">
-        <a href="${GITHUB}/tree/main/client/registry-sdk" rel="noopener">TypeScript SDK</a>
-        <a href="${GITHUB}/tree/main/client/registry-sdk-py" rel="noopener">Python SDK</a>
-        <a href="${GITHUB}/tree/main/client/registry-cli" rel="noopener">Operator CLI</a>
-        <a href="/docs/runbooks/npm-release/">Release runbook</a>
+      <div class="dl-main">
+        <h3>SDKs &amp; CLI</h3>
+        <p>Typed read-first SDKs and the registry-operator CLI, published through a staged npm run with maintainer approval.</p>
+        <code>npm install @signet-registry/sdk @signet-registry/operator</code>
+        <div class="dl-links">
+          <a href="${GITHUB}/tree/main/client/registry-sdk" rel="noopener">TypeScript SDK</a>
+          <a href="${GITHUB}/tree/main/client/registry-sdk-py" rel="noopener">Python SDK</a>
+          <a href="${GITHUB}/tree/main/client/registry-cli" rel="noopener">Operator CLI</a>
+          <a href="/docs/runbooks/npm-release/">Release runbook</a>
+        </div>
       </div>
+    </div>
     </div>
 
   </div>
 </section>
 
-<section class="section section-rule">
+<section class="section">
   <div class="shell">
     <div class="section-head">
       <p class="kicker">Verify the release</p>
@@ -536,7 +563,7 @@ function buildDownload() {
       <p class="sub">Every release is signed keyless (cosign) with build-provenance attestations and SPDX SBOMs. Verify signatures before pinning or applying a release.</p>
     </div>
     ${terminal({
-      title: "verify-release-signatures.sh",
+      title: "Plate II — verify a release",
       lines: [
         "# from the signet repository",
         "scripts/verify-release-signatures.sh <tag>",
@@ -545,10 +572,13 @@ function buildDownload() {
         "gh attestation verify oci://ghcr.io/therandomsecurityguy/signet/api@sha256:...",
       ],
     })}
-    <p class="arch-caption" style="margin-top:20px">
-      <a href="/docs/runbooks/deploy/">Deploy runbook</a> ·
-      <a href="/docs/runbooks/keyless-publishing/">Keyless publishing</a> ·
-      <a href="/docs/supply-chain-model/">Supply-chain security model</a>
+    <p class="plate-caption">
+      <span class="plate-no">Plate II</span>
+      <span>
+        <a href="/docs/runbooks/deploy/">Deploy runbook</a> ·
+        <a href="/docs/runbooks/keyless-publishing/">Keyless publishing</a> ·
+        <a href="/docs/supply-chain-model/">Supply-chain security model</a>
+      </span>
     </p>
   </div>
 </section>`;
@@ -570,20 +600,23 @@ function buildDownload() {
 /* ------------------------------------------------------------------ */
 
 function buildDocsIndex() {
+  // Continuous numbering across the whole index, like a printed register.
+  let n = 0;
   const groups = DOC_GROUPS.map((g) => {
-    const cards = g.docs
+    const items = g.docs
       .map((d) => {
         const doc = DOCS.find((x) => x.file === d[0]);
-        return `<a class="card doc-card" href="/docs/${doc.slug}/" data-doc-title="${doc.title.toLowerCase()} ${doc.blurb.toLowerCase()}">
-      <h3>${doc.title}</h3>
-      <p>${doc.blurb}</p>
-      <span class="card-link">Read</span>
-    </a>`;
+        n += 1;
+        return `<li data-hay="${doc.title.toLowerCase()} ${doc.blurb.toLowerCase()}"><a href="/docs/${doc.slug}/">
+      <span class="n">${String(n).padStart(2, "0")}</span>
+      <span class="t">${doc.title}</span>
+      <span class="d">${doc.blurb}</span>
+    </a></li>`;
       })
       .join("");
-    return `<div class="docs-group" data-group="${g.title.toLowerCase()}">
-    <h2>${g.title}</h2>
-    <div class="card-grid">${cards}</div>
+    return `<div class="doc-group" data-group="${g.title.toLowerCase()}">
+    <h2>${g.title} <span class="count">${String(g.docs.length).padStart(2, "0")}</span></h2>
+    <ul class="doc-list">${items}</ul>
   </div>`;
   }).join("\n");
 
@@ -591,11 +624,11 @@ function buildDocsIndex() {
   <div class="shell">
     ${kicker("Documentation")}
     <h1>Everything Signet does, written down.</h1>
-    <p>Signet is a graph-first semantic governance registry for agents and skills. Start with the roadmap and the governance model, run the local demo, then go deep on policy, transparency, and supply-chain trust.</p>
-    <input class="doc-search" id="doc-search" type="search" placeholder="Filter the docs — try “shacl”, “tuf”, “mcp”…" aria-label="Filter documentation">
+    <p class="sub">Signet is a graph-first semantic governance registry for agents and skills. Start with the roadmap and the governance model, run the local demo, then go deep on policy, transparency, and supply-chain trust.</p>
+    <input class="doc-search" id="doc-search" type="search" placeholder="Filter the register — try “shacl”, “tuf”, “mcp”…" aria-label="Filter documentation">
   </div>
 </section>
-<section class="section-tight">
+<section class="doc-index">
   <div class="shell">
   ${groups}
   </div>
@@ -619,18 +652,17 @@ function docSearchScript() {
 document.addEventListener("DOMContentLoaded", function () {
   var input = document.getElementById("doc-search");
   if (!input) return;
-  var groups = Array.prototype.slice.call(document.querySelectorAll(".docs-group"));
+  var groups = Array.prototype.slice.call(document.querySelectorAll(".doc-group"));
   input.addEventListener("input", function () {
     var q = input.value.trim().toLowerCase();
     groups.forEach(function (group) {
       var visible = 0;
-      Array.prototype.slice.call(group.querySelectorAll(".doc-card")).forEach(function (card) {
-        var hay = card.getAttribute("data-doc-title");
-        var show = !q || hay.indexOf(q) !== -1;
-        card.classList.toggle("is-hidden", !show);
+      Array.prototype.slice.call(group.querySelectorAll("li")).forEach(function (li) {
+        var show = !q || li.getAttribute("data-hay").indexOf(q) !== -1;
+        li.classList.toggle("is-hidden", !show);
         if (show) visible++;
       });
-      group.classList.toggle("is-empty", visible === 0);
+      group.classList.toggle("is-hidden", visible === 0);
     });
   });
 });
@@ -676,14 +708,16 @@ function buildDocPage(doc, index) {
   const content = `<div class="shell docs-shell docs-with-toc">
   ${sidebar(doc.slug)}
   <article class="docs-main">
-    <div class="docs-meta">
+    <div class="doc-meta">
       <a class="crumb" href="/docs/">Docs</a>
-      <span aria-hidden="true">/</span>
-      <span class="crumb" style="color:var(--wax)">${group.title}</span>
+      <span aria-hidden="true">·</span>
+      <span class="crumb">${group.title}</span>
+      <span aria-hidden="true">·</span>
+      <span class="doc-no">Entry ${String(index + 1).padStart(2, "0")} / ${DOCS.length}</span>
     </div>
-    <div class="docs-body prose">
-      <h1>${doc.title}</h1>
-      <p class="docs-lede" style="color:var(--muted);font-size:17.5px;margin-top:0">${doc.blurb}</p>
+    <div class="doc-body prose">
+      <h1 class="doc-title">${doc.title}</h1>
+      <p style="color:var(--muted);font-size:17.5px;margin-top:0">${doc.blurb}</p>
       ${html}
       <a class="edit-link" href="${editHref}" rel="noopener">✎ Edit this page on GitHub</a>
     </div>
