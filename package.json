@@ -1,0 +1,18 @@
+{
+  "name": "signet-trust-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Website for Signet — signet-trust.com (Cloudflare Pages)",
+  "type": "module",
+  "scripts": {
+    "sync": "node scripts/sync-docs.mjs",
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check-links.mjs",
+    "serve": "npx serve dist -l 4173",
+    "deploy": "npx wrangler pages deploy dist --project-name signet-trust"
+  },
+  "dependencies": {
+    "highlight.js": "^11.13.0",
+    "marked": "^18.4.4"
+  }
+}

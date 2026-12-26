@@ -1,0 +1,797 @@
+## Quick Value Roadmap
+
+This document answers four human questions:
+
+1. Why should people inside the company care about this project?
+2. What can it already do today?
+3. What are the strongest “killer app” directions?
+4. What future worksessions should we execute to make those directions real?
+
+## Project promise
+
+**Signet** should become the trusted internal open-source layer that helps humans and AI agents:
+- discover useful skills
+- load the actual implementation artifacts
+- understand provenance and trust
+- access approved data and process capabilities safely
+- reuse certified operational knowledge instead of reinventing it
+
+The registry matters when it reduces time-to-value, not only when it stores metadata.
+
+## Quick value today
+
+### 1. Trusted MCP discovery and load
+Today the project already provides:
+- an MCP-facing registry plane in `service/mcp`
+- registry discovery/load over:
+  - `registry.list_agents`
+  - `registry.get_agent`
+  - `registry.list_skills`
+  - `registry.get_skill`
+  - `registry.get_artifact`
+- linked artifact content for real demo skills
+
+Human value:
+- a harness user can find what exists
+- load what matters
+- inspect enough metadata and bytes to decide whether to trust and use it
+
+### 2. Thin human registry admin surface
+Today the project also provides:
+- a browser admin surface in `service/webapp/knowledge-manager`
+- registry browsing for agents and skills
+- lifecycle actions for skill versions
+- graph exploration and Fuseki query shortcuts
+- authenticated read-only signed-webhook inspection (`GET /v1/webhook-subscriptions`, `/v1/webhook-subscriptions/{subscription_id}`, `/v1/webhook-subscriptions/{subscription_id}/deliveries`) exposed through TS/Python SDK (`listWebhookSubscriptions`/`list_webhook_subscriptions`, `getWebhookSubscription`/`get_webhook_subscription`, `listWebhookDeliveries`/`list_webhook_deliveries`), CLI `registry-operator webhooks list|get|deliveries --api-token <token>`, and the read-only authenticated webapp page `/webhooks` (GET-only pagination, no signing secret returned, missing subscriptions fail with `WEBHOOK_SUBSCRIPTION_NOT_FOUND`, no MCP webhook tools or mutation/replay commands exposed; anonymous visitors get a sign-in notice with no API call)
+- read-only time-aware navigation and planning inspection (temporal `valid_at`/`transaction_as_of` filters over commits/refs/tags/workspaces, commit/ref/tag/workspace details, manifest/retention-root/GC-job lists, retention-root reachability analysis, and GC plan preview) exposed via API `GET /v1/time-aware/*`, TS/Python SDK time-aware read methods, MCP `registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`, CLI `registry-operator time-aware ...`, and the anonymous read-only webapp pages `/time-aware` (commits/refs/tags/workspaces lists and exact details) and `/retention` (manifests, retention roots, root reachability analysis, GC plan preview, and GC job summaries) (GET-only; local temporal/identifier validation with 400 and no API call on invalid input; fail-soft sections); missing entities fail explicitly, MCP mirrors the API `TIME_AWARE_*` graph/CAS configuration, and no create/execute/delete/draft writes are exposed
+- bounded read-only graph subgraph inspection (`GET /v1/graph/subgraph` with `root_urn` and optional depth 1..5 default 3) shared by API, MCP (`registry.get_graph_subgraph`), TS/Python SDK (`getGraphSubgraph`/`get_graph_subgraph`), and CLI (`registry-operator graph subgraph`); deterministic sorted nodes/edges, operator-only webhook configuration/delivery and usage-feedback entities excluded, missing or operator-only roots fail with `GRAPH_ROOT_NOT_FOUND`, and no writes are exposed
+
+Human value:
+- operators can inspect and manage registry metadata without only using curl or raw Fuseki
+
+### 3. Read-only data access gateway base
+The MCP/tool plane already has the base for a practical data-access story:
+- `data.query`
+- `data.list_tables`
+- `data.describe_table`
+
+Implemented connectors (six sources):
+- MotherDuck, Snowflake, Athena (query engines)
+- Pinot, Kafka, Kinesis (delivered in WS43 — query/list/describe plus
+  bounded `data.peek` sampling on the stream sources)
+
+Human value:
+- the foundation exists for “ask questions over approved data sources through trusted tools”
+
+### 4. Transparency and trust inspection
+Today the project also provides a real first transparency/governance trust layer:
+- trusted `PUBLIC_KEY`, `TRANSPARENCY_LOG`, and `TRANSPARENCY_WITNESS` records
+- skill/agent version history inspection (chronological ascending version records with linked artifacts, upstream versions or linked skills, governance artifacts, and optional freshness; missing exact/active versions fail explicitly) exposed read-only via API (`GET /v1/skills/{skillKey}/versions`, `/versions/{version}`, `/active`, `GET /v1/agents/{agentKey}/versions`, `/active`), TS/Python SDK version read methods, MCP (`registry.list_skill_versions`, `registry.get_skill_version`, `registry.get_active_skill_version`, `registry.list_agent_versions`, `registry.get_active_agent_version`), and CLI (`registry-operator skill-versions list|get|active` / `agent-versions list|active`); configured MCP read gates apply and no writes are exposed
+- trusted public-key record inspection (paginated key summaries and exact-reference detail with linked artifact references; missing keys fail with `PUBLIC_KEY_NOT_FOUND`) exposed read-only via API (`GET /v1/public-keys`, `GET /v1/public-keys/{keyRef}`), TS/Python SDK (`listPublicKeys`/`list_public_keys`, `getPublicKey`/`get_public_key`), MCP (`registry.list_public_keys`, `registry.get_public_key`), and CLI (`registry-operator trust-root keys|key`); no registration, rotation, revocation, or writes on these read surfaces
+- read-only webapp trust-root posture page at `/trust-roots` over `GET /v1/public-keys/trust-root-posture` (key status/windows/rotation chain/evidence and expiring/expired/revoked/superseded attention list; optional `expiring_within_days` 1–365 validated locally with status 400 and no API call on invalid input; anonymous, GET-only, and no key-management controls; key references link to `/public-keys?key_ref=...`)
+- read-only webapp trusted public-key records page at `/public-keys` over `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}` (bounded paginated summaries plus optional exact-reference detail with properties and linked artifact references; `key_ref` ≤500, `limit` 1–500 default 100, and `offset` ≥0 default 0 validated locally with status 400 and no API call on invalid input; missing selected keys preserve the fetched list; anonymous, GET-only, and no key-management controls)
+- per-artifact WORM immutability reporting (`GET /v1/artifacts/{sha256}/retention`: `sha256`, `present`, `object_lock` mode/retention/legal-hold or null on non-WORM backends, and `immutability_enforced`) exposed read-only via MCP (`registry.get_artifact_retention` by `sha256` or `artifact_urn`), TS/Python SDK (`getArtifactRetention`/`get_artifact_retention`), CLI (`registry-operator artifact retention (--sha256 <hex>|--artifact-urn <urn>)`), and the anonymous read-only webapp page `/artifact-retention` (GET-only `sha256`/`artifact_urn` lookup with local validation, 400 and no API call on invalid input, blank-target guidance, and non-WORM backend notice); missing artifacts fail explicitly and no writes are exposed
+- read-only artifact bytes inspection via the anonymous webapp page `/artifacts` over `GET /v1/artifacts/{sha256}` (GET-only `sha256`/`artifact_urn` lookup with local validation, 400 and no API call on invalid or dual-target input; blank guidance; response streamed with only the first 64 KiB retained and verified locally against required `Content-Digest` and the requested SHA-256 fail-closed before rendering metadata and an escaped text preview capped at 64 KiB, with truncation notice, binary no-preview notice, and empty state; `/artifact-retention` and skill/agent artifact tables link to it; each successful fetch records the API's best-effort aggregate `artifact_fetch` usage signal; no upload/delete or retention controls)
+- publication attestation inspection (predicate type, signer/key/algorithm, verification flags recorded by the registry at attach time, subject digests, artifact reference/digest, and attached timestamp for exact skill/agent versions) exposed read-only via MCP `registry.get_attestations` and the anonymous read-only webapp page `/attestations` (GET-only exact version lookup with local entity/version validation, 400 and no API call on invalid or partial input; empty and missing-version states; skill version cards and agent active versions link to it); no attach, validation, or write controls
+- checkpoint registration, checkpoint history, append-only consistency validation, and read-time historical `checkpoint_chain` analysis (body bindings, checkpoint signatures, adjacent root consistency, and linked CAS consistency-proof verification; read-only)
+- witness attestations and quorum-aware verification (distinct-witness counting; per-log key independence enforced — one key material per party, same key across different logs allowed)
+- cross-log witness coverage reporting from cryptographic evidence (checkpoints witnessed per log, recency, cross-log totals) with opt-in advisory trust scoring — transparent components/weights/evidence, never read by gating; exposed read-only via MCP `registry.get_witness_coverage`, TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, CLI `registry-operator transparency coverage [--include-scoring]`, and the anonymous read-only webapp page `/transparency` (optional advisory scoring select, local validation and inline error fallback)
+- governance-log/companion-log anchoring comparison (`consistent`/`companion_empty`/`divergent`, read-only, fails explicitly when the companion is not configured); exposed read-only via MCP `registry.get_governance_transparency_comparison`, TS/Python SDK `getGovernanceTransparencyComparison`/`get_governance_transparency_comparison`, CLI `registry-operator transparency comparison`, and the anonymous read-only webapp page `/transparency` (inline unavailable/not-configured display)
+- policy and ontology package inspection (sorted lists with normalized policy gates and ontology lineage/kind/format/canonical RDF digest; exact-version detail) exposed read-only via API, TS/Python SDK (`listPolicyPackages`/`list_policy_packages`, `getPolicyPackage`/`get_policy_package`, `listOntologyPackages`/`list_ontology_packages`, `getOntologyPackage`/`get_ontology_package`), MCP (`registry.list_policy_packages`, `registry.get_policy_package`, `registry.list_ontology_packages`, `registry.get_ontology_package`), CLI (`registry-operator policy-packages list|get --policy-version <v>` / `ontology-packages list|get --ontology-version <v>`), and the anonymous read-only webapp page `/packages` (GET-only; local `policy_version`/`ontology_version` validation with 400 and no API call on invalid input; gates, shapes/ontology documents, digests, and lineage; missing selections preserve the fetched lists); missing packages fail explicitly, package writes stay API-only, and no gates, currency inference, or recertification are triggered
+- dry-run policy simulation parity (`POST /v1/policy-packages/{policyVersion}/simulate`, 1–25 publication URNs, zero lifecycle side effects) exposed via MCP `registry.simulate_policy_package`, TS/Python SDK (`simulatePolicyPackage`/`simulate_policy_package`), and CLI `registry-operator policy-packages simulate --policy-version <v> --publication-urn <urn> ... --api-token <token>`; missing policies fail with `POLICY_PACKAGE_NOT_FOUND`, malformed/missing targets are reported per target, and package creation remains API-only
+- de facto vocabulary inspection (terms sorted by term with optional exact status filter; advisory corpus analysis totals, per-term occurrences/bound-unbound ontology versions, and per-ontology stats with optional exact `ontology_version` filter) exposed read-only via typed API outputs, TS/Python SDK (`listDeFactoTerms`/`list_de_facto_terms`, `getDeFactoTermsAnalysis`/`get_de_facto_terms_analysis`), MCP (`registry.list_de_facto_terms`, `registry.get_de_facto_terms_analysis`), CLI (`registry-operator de-facto-terms list|analysis`), and the anonymous read-only webapp page `/de-facto-terms` (GET-only; local status/ontology_version validation with 400 and no API call on invalid input; fail-soft term/analysis sections); no recording, review/promotion, ontology mutation, or writes
+- usage signal and consumer reliability feedback inspection (`GET /v1/usage-signals` with exactly one publication/artifact target; `GET /v1/usage-feedback` for one exact publication version with optional 30/90-day window) exposed read-only via MCP (`registry.get_usage_signal`, `registry.get_usage_feedback`), TS/Python SDK (`getUsageSignal`/`get_usage_signal`, `getUsageFeedback`/`get_usage_feedback`), CLI (`registry-operator usage-signals get` / `usage-feedback get`), and the anonymous read-only webapp page `/usage` (GET-only; local target/window validation with 400 and no API call on invalid input; unrecorded usage state and fail-soft signal/feedback sections); counts/timestamps only (no identities), privacy-suppressed feedback buckets, advisory posture never read by gates, explicit missing-version failure, and no writes
+- publication gate-hint inspection (non-throwing bound-policy publish/certify gate applicability/satisfaction mirror with reasons and `would_publish`/`would_certify`; missing versions fail explicitly) exposed read-only via API, TS/Python SDK (`getSkillGateHints`/`get_skill_gate_hints`, `getAgentGateHints`/`get_agent_gate_hints`), MCP (`registry.get_skill_gate_hints`, `registry.get_agent_gate_hints`), and CLI (`registry-operator gate-hints get (--skill <key>|--agent <key>) --version <n>`); no publishing, certifying, gate execution, or writes
+- pending human-review queue inspection (sorted validated/published versions whose review status is not approved, with lifecycle/review status and optional policy version) exposed read-only via typed API output, TS/Python SDK (`listPendingReviews`/`list_pending_reviews`), MCP (`registry.list_pending_reviews`), and CLI (`registry-operator reviews pending`); no review decisions, lifecycle changes, gate evaluation, or writes
+- governance event feed inspection (`GET /v1/events`, newest-first with exact filters and inclusive `since`/`until` bounds, or ascending with `after_position` — `since`/`until` apply to newest-first reads only — and `limit` 1..200) exposed read-only via API, TS/Python SDK (`listEvents`/`list_events`), MCP (`registry.list_events`), CLI (`registry-operator events list [...]`), and the anonymous read-only webapp page `/events` (local filter length/cursor/limit validation with 400 and no API call on invalid input; no write controls); the `/v1/events/stream` SSE feed remains API-only and no writes are exposed
+- internal governance Merkle log inspection (state, per-leaf RFC 6962 inclusion proof, replay root check) exposed read-only via typed OpenAPI/SDK reads, MCP (`registry.get_governance_log`, `registry.get_governance_log_proof`, `registry.get_governance_log_replay`), CLI (`registry-operator governance-log state|proof --leaf-index <n>|replay`), and the anonymous read-only webapp page `/governance-log` (local leaf-index validation with 400 and no API call on invalid input; no append/write controls); missing leaves fail explicitly and no writes are exposed
+- threat-intel advisory record inspection (list with pagination, exact-id detail with signature verification state and matched publications/outcomes) exposed read-only via API, TS/Python SDK, MCP (`registry.list_advisories`, `registry.get_advisory`), CLI (`registry-operator advisories list [--limit <n>] [--offset >=0]` / `advisories get --advisory-id <id>`), and the anonymous read-only webapp page `/advisories` (GET-only; local `advisory_id`/`limit`/`offset` validation with 400 and no API call on invalid input; no ingest/enforce/revoke or write controls); missing advisories fail explicitly and no ingest/enforce writes are exposed
+- transparency log inspection (list, per-log details, verification verdict, chronological timeline) exposed read-only via API, TS/Python SDK, MCP (`registry.list_transparency_logs`, `registry.get_transparency_log`, `registry.get_transparency_log_verification`, `registry.get_transparency_log_timeline`), CLI (`registry-operator transparency logs|log|log-verification|log-timeline`), and the anonymous read-only webapp page `/transparency` (GET-only; local `log_id`/`limit`/`offset`/`include_scoring` validation with 400 and no API call on invalid input; also renders witness coverage and governance-log comparison; no write controls); missing logs fail explicitly and none of these inspection surfaces writes transparency state
+- observed checkpoints, disagreement evidence, and split-view-style detection surfaces
+- witness gossip events and timeline-style provenance views (fail-closed: attached witnesses only, source checkpoint evidence required, verified relay chains with consistent hop depths surfaced as `relayed_from_event_urn`)
+- signed-note checkpoint ingestion that preserves raw note bytes while normalizing the checkpoint, with fail-closed transparency-dev spec key-identity binding (Ed25519 name-bound key hash) alongside the legacy SPKI-hint format; the native sidecar emits spec notes in note mode (fixture-verified against golang's note library)
+- fuller multi-signature parsing plus stronger observation/gossip provenance; waxing-style witness cosignatures on signed notes are verified against attached witnesses with fail-closed handling and distinct-witness quorum counting, and the native sidecar serves the C2SP tlog-tiles read API (checkpoint, hash tiles, entry bundles, fixture-verified against transparency-dev's layout packages)
+
+Human value:
+- operators can inspect why a checkpoint is trusted, not only whether it is trusted
+- humans and agents can follow the trust story across time instead of only reading the current verdict
+- the project now has the start of a real network-aware transparency model, not only lifecycle metadata
+
+## Killer app candidates
+
+These are the strongest near-term value paths.
+
+### Killer app A. MCP access to trusted data skills
+
+Story:
+- a human opens Cursor or Claude Code
+- discovers a certified data skill
+- that skill tells the harness which approved tools and data sources to use
+- the harness can then read data safely from approved sources
+
+Examples:
+- “show me daily revenue from MotherDuck”
+- “list Snowflake tables for this domain”
+- “describe the Athena table behind this dashboard”
+
+What makes it valuable:
+- fast time-to-first-answer
+- less tribal knowledge
+- safer access path than ad hoc credentials and one-off scripts
+
+### Killer app B. Trusted process skills for content and data pipelines
+
+Story:
+- a human discovers a skill for an operational process
+- the skill encodes how to run a process safely and repeatedly
+- the skill links to the actual artifact/runbook/implementation
+
+Examples:
+- semantic sync / ontology maintenance flows
+- content pipeline procedures
+- data publishing or promotion checklists
+- operational recovery playbooks
+
+What makes it valuable:
+- turns fragile runbooks into discoverable, linked, trustable assets
+
+### Killer app C. Intent-driven workflow creation
+
+Story:
+- a human states an intent like:
+  - “create a new stream processor with SDK v3”
+  - “bootstrap a new pipeline”
+  - “wire a content flow”
+- the system discovers and orchestrates the needed certified skills
+- future automation executes the steps with strong traceability
+
+What makes it valuable:
+- moves the registry from catalog to execution-enablement layer
+
+### Killer app D. Cross-source access layer beyond the first three connectors (delivered)
+
+Delivered expansion (WS43):
+- Pinot
+- Kafka
+- Kinesis
+
+What makes it valuable:
+- the same discovery/trust surface fronts more than only warehouse-style systems
+- unifies structured data access and streaming/process access under one internal mental model
+
+## Skill happy path
+
+A good skill experience should be:
+
+1. Discoverable
+2. Loadable
+3. Understandable
+4. Trustable
+5. Usable
+6. Certifiable
+7. Recertifiable
+
+For humans and agents, that means a strong happy path looks like:
+
+1. Discover a skill by intent or domain.
+2. Inspect metadata:
+   - owner
+   - description
+   - source path
+   - provenance
+   - lifecycle status
+3. Load the linked artifact body.
+4. Understand the expected usage pattern.
+5. Use the skill with the relevant MCP tools or operational workflow.
+6. See whether it is certified and who certified it.
+7. Feed back reliability signals for later recertification. Delivered via
+   authenticated, append-only `POST /v1/usage-feedback` reports and bounded
+   advisory summaries (`monitor` / `review_recommended` posture).
+
+## Trust and certification
+
+This project should treat trust as a first-class concern.
+
+Skill metadata should eventually make it easy to answer:
+- who owns this skill?
+- what does it operate on?
+- when was it last verified?
+- what environment was it validated in?
+- which connectors, systems, or datasets does it depend on?
+- who certified it?
+- is it currently recommended, deprecated, or stale?
+
+### Existing lifecycle base
+The registry now has a full certification state machine for skills and agents:
+- draft, validated, rejected, published, certified, deprecated, revoked, archived
+- deterministic draft rejection with recorded validation failures
+- supersession guards (revoked snapshots are never superseded)
+- full agent-version lifecycle parity with skills
+
+### Delivered trust layer
+Certification is now operationally meaningful, not a boolean flag:
+- certification bound to concrete policy and ontology versions
+- optional certification expiry
+- certification evidence artifacts linked via `sg:certificationEvidence`
+- validation and review evidence linked via `sg:validatedBy` and `sg:reviewedBy`
+- W3C SHACL policy validation: legacy JSON shape documents and authored SHACL Turtle policies execute as W3C SHACL Core (`rdf-validate-shacl`) with RE2-governed patterns, and authored policies may use SPARQL constraints and SPARQL-based targets (SPARQL-capable hybrid engine with the plugin always loaded; registration refuses unexecuted features); SHACL-AF rules, SPARQL functions, custom SPARQL-based constraint components, and the bounded `sh:expression` node-expression subset execute on the optional pyshacl runtime sidecar (`service/shacl-runtime`, prepared shapes only, fail-closed without it); validation reports record the validator, engine version per layer, and per-layer shapes fingerprints
+- canonical provenance export + signatures: PROV-O export with an RDFC-1.0 canonical digest and content-addressed artifact (plus `?format=jsonld`), detached signatures with `valid`/`stale`/`invalid` verdicts re-computed on every read, and local verification via the operator CLI and the SDK
+- validation reports as standardized RDF: `sh:ValidationReport` JSON-LD with its own canonical digest and artifact; report artifacts are signable by trusted keys over that canonical RDF and re-verified (`valid`/`invalid` — reports are immutable), with provenance exports, provenance signatures, report RDF, and report signatures all covered by Tessera append intents + reconciliation
+- first-class RDF/OWL vocabularies: ontology packages can be authored as OWL Turtle (tight, totally-projected subset with registration-time refusals) alongside legacy JSON; every package carries an RDFC-1.0 format-independent canonical semantic digest + artifact recorded on details and the validation report; claim validation rejects disjoint combinations transitively through the subclass hierarchy (with the disjoint ancestor pair as evidence); bound skill-area ontologies are exposed to SHACL execution (claim concept IRIs + subclass taxonomy for `sh:class` hierarchy semantics), and de-facto promotion defaults to the source's format (authored-OWL sources keep class IRIs via a deterministic writer) with a one-way cross-format legacy JSON → authored OWL conversion (`target_ontology_format`; the reverse direction is refused)
+
+Implemented scope/environment metadata (delivered): `certification_scope`,
+`certification_environment`, `certification_trust_tier` (operator-declared
+label), and normalized `certification_systems` (supported
+connectors/systems) — recorded on certification evidence + version
+properties at certify/recertify and surfaced on every read surface; see
+`docs/governance-model.md` (certification policy dimensions).
+
+## Writer-isolated catalog v1 (delivered)
+
+Opt-in writer namespaces now cover every skill/agent mutation (including
+lifecycle, signatures, reviews, tags, and compile), while anonymous public
+reads remain unchanged. Legacy records/API keys resolve to `global`, namespace
+metadata stays on logical roots outside signed payloads, and list/search expose
+an optional public `namespace_id` filter applied before limits. Private-read
+tenancy, tenant CAS authorization, and per-user webapp identity remain explicit
+non-goals; see `docs/namespaces.md`.
+
+## TUF-style trust metadata (delivered)
+
+The opt-in `signet-root-targets-v1` profile now supports threshold-signed root
+and targets documents plus optional paired snapshot/timestamp roles and an
+optional root-authorized `mirrors` role with root-bound signed mirrors metadata
+(bounded mirror entries, `mirrors_valid` posture, root rotation invalidation),
+optional consistent-snapshot repository filenames (version-prefixed metadata
+including timestamp copies and `mirrors.json`, and hash-prefixed targets;
+downgrade refused), bounded
+delegated targets metadata
+(delegation keys/thresholds, path or path-hash-prefix scopes, nested roles,
+pre-order resolution, terminating semantics, and exact snapshot role-set
+bindings), out-of-band digest-pinned bootstrap, monotonic immutable versions,
+dual-threshold root rotation, expiry/root-binding checks, full
+root→targets→snapshot→timestamp chain enforcement for target reads/verification
+when those roles are configured, automatic terminal revocation of target
+publications that TUF pre-order resolution no longer selects after a targets or
+delegated update (including scope/terminating/delegation/key-rotation changes;
+with lifecycle revoke scope + namespace authority, durable pending intents,
+`revoked_publications`, and idempotent replay), and signed allowlisting of
+exact frozen publication envelopes. Read-only MCP inspection tools (`registry.get_tuf_status`,
+`registry.get_tuf_metadata`, `registry.get_tuf_target_content`,
+`registry.verify_tuf_target`), read-only TS/Python SDK methods, and
+`registry-operator tuf status|metadata|target-content|verify-target` anonymous
+CLI reads and the anonymous read-only webapp page `/tuf` (local validation,
+fail-closed `Content-Digest` verification on raw reads) are delivered over the
+same core (metadata role input accepts `root`, `targets`, `snapshot`,
+`timestamp`, or `mirrors`, plus delegated role names), plus offline
+`registry-operator verify tuf-root|tuf-snapshot|tuf-timestamp|tuf-targets|tuf-mirrors|tuf-client-state`
+metadata/client-state verification (`--delegated-role name=file`, optional
+`--previous-delegated-role name=file`, optional `--previous-mirrors file`,
+optional `--select-kind metadata|target --select-path <path>`) and
+TypeScript/Python SDK verifier helpers
+(`verifyTufRootMetadata`/`verifyTufSnapshotMetadata`/
+`verifyTufTimestampMetadata`/`verifyTufTargetsMetadata`/`verifyTufMirrorsMetadata`/`verifyTufClientState`,
+`verify_tuf_root_metadata`/`verify_tuf_snapshot_metadata`/
+`verify_tuf_timestamp_metadata`/`verify_tuf_targets_metadata`/
+`verify_tuf_mirrors_metadata`/`verify_tuf_client_state`, plus
+`selectTufMirrorCandidates`/`select_tuf_mirror_candidates`) for root pins,
+self/old-root thresholds, standalone root-bound snapshot/timestamp
+verification (optional binding checks against supplied targets/delegated/snapshot
+documents and previous-version progression), consistent-snapshot
+parsing/downgrade checks, expiry,
+root binding, version progression, full snapshot/timestamp chain verification,
+delegated targets verification with optional previous-delegated version
+progression, mirrors metadata verification with optional previous-mirrors
+progression/replay, and ordered offline mirror candidate/URL selection when
+configured, plus bounded single-resource mirror fetch
+(`fetchTufMirrorResource`/`fetch_tuf_mirror_resource` and `registry-operator tuf
+fetch`) with redirect refusal, size/timeout caps, and optional expected
+length/SHA-256 verification, and bounded verified metadata bundle sync
+(`fetchTufVerifiedMetadata`/`fetch_tuf_verified_metadata`, `registry-operator
+tuf sync-metadata`) fetching/verifying timestamp/snapshot/targets/delegated
+metadata under a shared fetch timeout budget with optional previous-metadata
+progression inputs, bounded verified root update
+(`fetchTufVerifiedRootUpdate`/`fetch_tuf_verified_root_update`,
+`registry-operator tuf update-root`) advancing the pinned root through a
+bounded next-version chain with dual-threshold/version/expiry/downgrade checks,
+bounded verified target fetch (`fetchTufVerifiedTarget`/
+`fetch_tuf_verified_target`, `registry-operator tuf fetch-target`) resolving
+top-level/delegated targets and downloading verified target content with
+signed length/SHA-256 checks, bounded client refresh across root rotation
+(`refreshTufClient`/`refresh_tuf_client`, `registry-operator tuf refresh`;
+root update → per-root reissued/auto-fetched mirrors verification across
+multi-root chains → metadata sync → new state under one shared fetch-attempt
+timeout, atomic CLI root/mirrors-output/metadata/state writes), bounded multi-target verified fetch and atomic
+directory installation (`fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`,
+`registry-operator tuf fetch-targets`; 1..32 unique targets, one metadata
+sync, shared fetch-attempt timeout budget with per-target mirror selection
+crypto overhead outside fetch calls not metered, atomic logical-path files plus
+optional state), bounded target install inventory (SDK
+`createTufInstallState`/`parseTufInstallState`/`serializeTufInstallState` and
+Python equivalents, plus optional `--install-state <file>` on
+`tuf fetch-targets`; deterministic sorted bounded target map with per-entry
+root/target verification context, structural validation only, merge preserving
+unrequested entries, atomic co-commit with targets/state), bounded read-only
+installed-target verification (`verifyTufInstallState`/
+`verify_tuf_install_state`, `registry-operator tuf verify-installed-targets`;
+regular-file and `--max-bytes` checks, length/SHA-256 verification, no
+writes/deletion/pruning), bounded explicit-target installed-target pruning
+(`pruneTufInstallState`/`prune_tuf_install_state` pure in-memory state-entry
+removal; `registry-operator tuf prune-installed-targets [--dry-run]` verifies
+selected recorded files, allows missing state-only removal, aborts all changes
+on any existing file failure, stages/re-verifies file backups and commits
+rewritten state with best-effort rollback/cleanup; no unrecorded scanning or
+deletion, metadata re-auth, or crash-atomic transaction), and bounded
+read-only installed-directory reconciliation scanning (`registry-operator tuf
+scan-installed-targets`; entry-capped non-recursive top-level scan, recorded
+targets verified with the same bounded inspection, sorted unrecorded
+`file`/`directory`/`symlink`/`other` entries reported without reading content,
+zero writes/deletions/network, report-only), bounded explicit unrecorded
+regular-file pruning (`registry-operator tuf prune-unrecorded-targets
+[--dry-run]`; exact selected scan-classified unrecorded regular files only,
+recorded/missing/not-regular/unreadable selections abort all changes, state
+never modified, content never read, backup identity verification with
+best-effort rollback, no automatic/wildcard/recursive/symlink deletion),
+bounded explicit unrecorded entry pruning (`registry-operator tuf
+prune-unrecorded-entries [--allow-non-empty-directory] [--allow-special-file]
+[--dry-run]`; exact named unrecorded regular files, symlinks, and empty
+directories including non-target-grammar names, explicit opt-ins for recursive
+removal of selected non-empty directory trees after identity verification with
+nested symlinks unlinked not followed and for identity-verified special
+FIFO/socket/device unlink, state never modified, file/symlink content never
+read, directory checks inspect entries, backup identity verification with
+best-effort rollback, no automatic/wildcard deletion or unflagged
+recursive-directory/special-file removal), and bounded local
+client state persistence (SDK `createTufClientState`/`parseTufClientState`/
+`serializeTufClientState`/`tufClientStatePreviousInputs` and Python
+equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
+`fetch-target`/`fetch-targets`; caller-managed local state, structural
+validation only, atomic write only on success), and offline client-state
+re-authentication against a pinned root (SDK `verifyTufClientState`/
+`verify_tuf_client_state`, CLI `verify tuf-client-state`). TUF writes remain
+API-only. Raw reads re-hash exact bytes locally and fail closed without a
+matching `Content-Digest`. Existing `PUBLIC_KEY` and publication verification
+semantics are unchanged. Remote authenticated client state custody,
+a complete install/update client protocol, online timestamp scheduling,
+automatic/unattended pruning or deletion, crash-atomic multi-file prune
+transactions, and full updater interoperability remain follow-up work.
+See `docs/tuf-metadata.md`.
+
+## Opt-in automatic recertification jobs (delivered)
+
+Revalidation jobs now accept `mode: "recertify"` (default `"revalidate"`):
+pending/due certified skill and agent versions on the recertification queue can
+be renewed automatically by a bounded job or the chart CronJob
+(`revalidation.mode: recertify`) through the same validation-first flow,
+human-review gate, publication trust gates, and audit/evidence trail as manual
+recertification (or the Cloudflare scheduled runner with
+`REVALIDATION_MODE=recertify`). Validation failures are recorded without
+renewal; non-certified queue rows are excluded before the job limit (so they
+cannot starve certified candidates and remain handled by revalidate mode);
+successful renewal refreshes certification timestamps and clears a prior
+certification expiry because the job supplies no new deadline. Candidate
+selection respects namespace authority before the limit, API execution derives
+the lifecycle actor from the authenticated principal rather than the request
+author, and a durable `planned -> running` claim (revisioned CAS, with an
+atomic legacy claim node) prevents concurrent execute calls from double
+renewing. Job idempotency includes mode and creator, completed jobs record
+`execution_mode` and execution evidence, and `/v1/revalidation-jobs` writes
+require the `revalidation:write` scope. Automatic ontology-change-driven
+recertification triggers remain deferred.
+
+## Exact ontology-version certification gate (delivered)
+
+Immutable policy packages may now set `required_ontology_version` to pin
+certify/recertify to the exact skill-area ontology package already used to
+validate the publication. The gate is certify-only in hints, rejects a
+different certification-time ontology rebind, and records package URN plus
+package and semantic digests in certification evidence. Existing policies and
+ontology rebinding behavior remain unchanged when the field is absent.
+Automatic ontology-change-driven recertification remains follow-up work
+(opt-in scheduled recertification jobs are delivered separately above);
+immutable supersession lineage, operator-approved currency declarations, and
+advisory drift analysis are delivered separately below.
+
+## Immutable ontology supersession lineage (delivered)
+
+New ontology packages may declare `supersedes_ontology_version`. The package
+CAS envelope records the exact predecessor, a forward-only graph edge links the
+successor and predecessor artifacts, and package details expose sorted immediate
+successors. Atomic per-version allocation claims prevent concurrent creation
+from selecting different artifacts for one version. Promotion through de-facto
+term review now records its source package as predecessor. Existing packages,
+publication digests, validation, certification, trust ranking, and namespaces
+are unchanged. There is still no current/head pointer, transitive public
+traversal, drift scoring, or automatic recertification.
+
+## Operator-approved current ontology declarations (delivered)
+
+Each ontology kind now supports an explicit current-declaration head. Operators
+declare an exact package or clear the current selection with an authenticated,
+audited `POST /v1/ontology-current`; `GET /v1/ontology-current` exposes the
+verified head and immutable CAS-backed history. Revision compare-and-swap plus
+an expected previous digest makes concurrent transitions deterministic, and
+corrupt evidence fails closed. Creation, supersession, and de-facto promotion do
+not imply currency. Validation, certification gates, trust ranking, publication
+digests, and namespaces still resolve only the exact version they are given.
+The read-only MCP tool `registry.get_ontology_current` and the typed SDK
+methods (`getOntologyCurrent` in TypeScript, `get_ontology_current` in Python)
+expose the same fail-closed declarations and history.
+
+## Advisory ontology drift analysis (delivered)
+
+`GET /v1/ontology-drift/{baseOntologyVersion}` now produces deterministic,
+read-only structural differences against an optional exact target or, by
+default, the verified operator-current package. Reports include sorted concept,
+label, parent, and disjoint-pair changes plus exact package/semantic digests.
+Undeclared, cleared, and invalid current postures never fall back to “latest”.
+The endpoint writes nothing, scores nothing, and changes no validation,
+certification, trust, or publication behavior. The read-only MCP tool
+`registry.get_ontology_drift` and the typed SDK methods (`getOntologyDrift` in
+TypeScript, `get_ontology_drift` in Python) expose the same advisory
+comparison. Automatic ontology-change-driven recertification remains deferred
+(opt-in scheduled recertification jobs are delivered separately).
+
+## Advisory ontology recertification impact (delivered)
+
+`GET /v1/recertification/ontology-impact` turns the delivered drift/current
+surfaces into a bounded operator inspection queue for lifecycle-certified skill
+and agent versions, with opt-in `lifecycle=deprecated` or
+`lifecycle=all` (the two certification-bearing lifecycles) because deprecated
+versions retain exact certification evidence and remain recertifiable. It
+accepts `ontology_kind=skill_area|registry_shape` (required), requires an
+atomically recorded current-artifact pointer to exact
+`sg:certificationEvidence` CAS bytes with package and canonical-RDF
+fingerprints, compares each distinct bound ontology of the requested kind once
+per request (evidence bound to the other kind is a soft `evidence_mismatch`),
+and exposes sorted exact-evidence rows, complete counts, pagination, and one
+de-duplicated drift report per bound ontology. The loader verifies selected
+lifecycle afresh. Legacy, stale, hint-only, published, and otherwise unassessable
+rows are counted rather than guessed from historical artifacts. Current
+undeclared, cleared, invalid, target-race, and post-evaluation
+declaration-advancement postures fail closed; hard candidate/package/report
+budgets return 413 instead of partial totals or amplified responses. Scope can
+be narrowed by lifecycle, entity type, or base ontology. Nothing is validated,
+recertified, revoked, or written by the read. The operator CLI
+(`registry-operator ontology current|drift|impact|report-impact`), the webapp
+`/ontology-governance` page, the typed TS/Python SDK convenience methods
+(`getOntologyCurrent`/`get_ontology_current`,
+`getOntologyDrift`/`get_ontology_drift`,
+`getOntologyImpact`/`get_ontology_impact`, and
+`getPublishedOntologyImpact`/`get_published_ontology_impact`), and the
+read-only MCP tools (`registry.get_ontology_current`,
+`registry.get_ontology_drift`, `registry.get_ontology_impact`, and
+`registry.get_published_ontology_impact`) wrap the four ontology governance
+GETs (current, drift, impact, and published validation-report impact) as
+read-only advisory surfaces; both impact wrappers default to `skill_area` and
+accept `registry_shape` (CLI `--ontology-kind`, SDK `ontology_kind`, MCP input,
+and webapp kind selectors). The operator attention inbox (`GET /v1/attention`)
+now includes an `ontology` category surfacing invalid operator-current
+declarations (critical), undeclared/cleared `skill_area` current posture
+(warning), and certified impact rows for each declared `skill_area` and/or
+`registry_shape` current (`evidence_mismatch` critical,
+`drift_detected`/`ontology_unreadable` warning, kind-labeled truncation info
+and fail-closed `ontology_impact_not_evaluated`/per-kind
+`ontology_impact_unavailable` warnings; legal publications bound to the other
+declared kind are omitted before pagination and totals rather than surfaced as
+cross-kind mismatches even when aligned, and duplicate unreadable rows are
+emitted once). For each declared `skill_area`
+and/or `registry_shape` current, the inbox also evaluates every strict
+`shacl-v1` validation report linked to a lifecycle-published version against
+verified operator-current ontology of that kind (bounded per-kind scan: 500
+published versions, 500 candidate report links, 100 distinct bound ontology
+versions, 16 MiB verification bytes, 1 MiB deduplicated drift-report bytes;
+cross-kind legal evidence hidden when both kinds are declared and unreadable
+reports emitted once; legacy/advisory/invalid reports skipped; no inferred
+latest report), surfacing kind-labeled `ontology_published_impact_*` rows with
+canonical published-impact drill-down hrefs, truncation info, and fail-closed
+not-evaluated/unavailable warnings that preserve other ontology items. The
+read-only operator CLI
+(`registry-operator attention` with
+`--category`/`--severity`/`--expiring-within-days` filters, anonymous JSON
+output) wraps the same inbox and writes nothing; the webapp `/attention`
+page exposes a read-only GET filter form for the same `category`, `severity`,
+and `expiring_within_days` filters (validated locally, forwarded to the API,
+no writes). The authenticated MCP tool `registry.get_attention` exposes the
+same read-only fail-soft inbox and filters through the shared registry-core
+aggregation (no writes, gates, or automatic recertification/certification/
+validation). Automatic ontology-change-driven recertification remains deferred
+(opt-in scheduled recertification jobs are delivered separately), and
+corpus-wide latest-report inference remains deferred.
+
+## Advisory published validation-report impact (delivered)
+
+`GET /v1/recertification/published-ontology-impact` is an operator-selected
+drill-down for lifecycle-published and lifecycle-deprecated skill and agent
+versions; the returned item preserves the selected version's
+`lifecycle_status` (`published` or `deprecated`). The caller supplies
+both the publication URN and the exact validation-report artifact URN; the server
+proves the `sg:validatedBy` link, CAS digest, version/report identity, built-in
+shape fingerprint, policy-envelope tuple, ontology package fingerprints, and
+recomputed canonical report RDF without claiming that the report is the newest.
+It requires `ontology_kind=skill_area|registry_shape` and returns one
+exact-evidence item, a bounded drift reference/report, explicit
+not-found/invalid/too-large errors, and fail-closed target/evidence rechecks.
+Evidence bound to the other ontology kind is a soft `evidence_mismatch`; the
+attention scan evaluates every strict published report for each declared
+`skill_area` and/or `registry_shape` current (hiding cross-kind evidence when
+both kinds are declared). An optional
+`target_ontology_version` runs preflight drift against an exact candidate
+package of the requested kind without requiring or changing operator-current;
+outputs expose `target_source` and the resolved `target_ontology` even for an
+aligned result. The drill-down itself performs no corpus scan, mutable report
+pointer, or new allocation primitive, so the same contract works on JSON-file,
+D1, and Fuseki; the separate attention scan above is bounded and explicit. The
+operator CLI (`registry-operator ontology report-impact`), the webapp
+`/ontology-governance` page, the typed SDK methods
+(`getPublishedOntologyImpact` in TypeScript,
+`get_published_ontology_impact` in Python), and the read-only MCP tool
+`registry.get_published_ontology_impact` expose this read-only GET. The
+operator attention inbox also evaluates every strict validation report linked
+to a lifecycle-published version against verified operator-current ontology for
+each declared `skill_area` and/or `registry_shape` current within per-kind
+bounded scan budgets (no latest-report inference; cross-kind legal evidence
+hidden when both kinds are declared and unreadable reports emitted once;
+legacy/advisory/invalid reports skipped; truncation/not-evaluated/unavailable
+warnings preserve other ontology items). Corpus-wide latest-report inference across backend-specific
+concurrency gaps and mutable report pointers remain deferred; the GET never
+runs validation, certification, or lifecycle mutations.
+
+## Recommended future worksessions
+
+These are proposed worksessions for future implementation. They are not yet completed.
+
+### Worksession 38. Human entrypoint and product-story hardening
+
+**Delivered (across the Tier 1–3 documentation refreshes):** the root README
+reworked into a feature inventory with an explicit implemented-now list,
+quick-start surfaces, and doc links; the docs index (`docs/README.md`) with a
+canonical-architecture shortcut and per-surface guides; the delivery log and
+status in the build plan (§11); and the "what is next" story carried by this
+roadmap's worksessions with per-session delivered/remaining notes.
+**Worksession complete.**
+
+Goal:
+- finish reshaping the project docs around quick value and internal adoption
+
+Outputs:
+- stronger root README
+- clearer “what works today” story
+- clearer “what is next” story
+
+### Worksession 39. Data-access golden path
+
+**Delivered so far:** per-source golden paths (Snowflake / Athena /
+MotherDuck) proven end to end through the real execution path (auth +
+policy + audit, deterministic mock answers so the whole flow runs
+credential-free); a read-only `GET /v1/data-sources` readiness surface
+(mode + missing-config presence, never values); the operator guide
+`docs/mcp-data-access.md` with demo prompts and troubleshooting; the
+**MotherDuck real driver** (`@duckdb/node-api`): queries, catalog listing,
+and describe run against MotherDuck with a bounded connect sequence and
+statement timeouts; **real-mode catalog parity for Snowflake and
+Athena** (`information_schema` with bound/escaped filters, per-database
+scoping, real query path unchanged), covered by driver-seam suites; and
+the **official MCP Inspector smoke** (`npm run smoke:inspector` +
+CI step): handshake, strict `tools/list` (required tools + zero
+error-severity schema-portability findings), a read-only query, and a
+write-SQL refusal asserted by the Inspector's exit-code class.
+**Worksession complete.**
+
+Goal:
+- create one great happy path for data access through MCP
+
+Suggested slice:
+- one MotherDuck happy path
+- one Snowflake happy path
+- one Athena happy path
+- operator docs and demo prompts
+
+### Worksession 40. Skill trust and certification metadata
+
+**Delivered (across earlier slices, surfaced by the beta package):** trust
+fields on every read surface (`trust_summary` with per-component evidence,
+freshness and usage signals, trust-ranked listings); the certification
+evidence model (certification bound to concrete policy/ontology versions,
+`certification_evidence` artifacts, report signatures over canonical RDF,
+DSSE attestations folded into verification); the recertification posture
+(freshness signals → revalidation queue → in-UI revalidate/recertify →
+expiry); and the consolidated **"safe to use" read surfaces** table in
+`docs/beta-trustability.md`.
+**Worksession complete.**
+
+Goal:
+- deepen certification beyond a thin lifecycle event
+
+Suggested slice:
+- trust fields
+- certification evidence model
+- recertification posture
+- “safe to use” read surfaces
+
+### Worksession 41. Process and content-pipeline skills
+
+**Delivered:** the content-pipeline skill pack — four stage skills
+(`skill:content-brief`, `skill:content-draft`, `skill:editorial-review`,
+`skill:content-publish`) plus the `opencode:content-pipeline-agent` driver,
+seeded through the demo pack (`content` profile, included in `default`) and
+run through the full lifecycle like every other skill; the operational
+happy-path walkthrough (`docs/process-skills.md`), verified live (draft →
+validate → editorial approval → publish → certify → verify → pull); and the
+**process/task lineage view** — `GET /v1/tasks` (filters + paging) and
+`GET /v1/tasks/{taskUrn}` over the TASK/PROV-O records, exposed read-only via MCP `registry.list_tasks`/`registry.get_task`, TS/Python SDK task reads, and CLI `registry-operator tasks list|get --task-urn <urn>` (missing tasks fail explicitly; no writes), plus the webapp
+**Activity** surface listing lifecycle tasks with a per-task detail view
+(actors with roles, used evidence), with typed SDK methods.
+**Worksession complete.**
+
+Goal:
+- make process skills first-class and demonstrably useful
+
+Suggested slice:
+- content-pipeline example skill pack
+- process/task lineage view
+- operational happy path docs
+
+### Worksession 42. SDK v3 killer-app specification
+
+**Delivered:** `docs/intent-driven-workflows.md` — the end-to-end story
+(human intent → discovered, trust-triaged, composed skills → governed
+authoring → verify-then-load execution), the exact interaction map
+(MCP vs HTTP vs CLI per step), the required-skills table (what the demo
+pack covers today and the two visible gaps: a
+`skill:stream-processor-authoring` recipe and streaming-connector
+onboarding), the trust/certification checkpoints (discovery, load, query,
+authoring, review, release, consumption, recency), an explicit
+implemented-now vs proposed-next table, success criteria, and non-goals.
+Grounded in the shipped surfaces (roadmap killer app C).
+**Follow-up delivered:** the `skill:stream-processor-authoring` recipe (demo
+pack) that the required-skills table listed as a gap — it encodes the
+consume → enrich → emit composition, the read-only data-context grounding
+step, the governed-authoring path, and declares its connector requirements
+(`kafka:orders-*`, `snowflake:REVENUE`); the seed-manifest CLI gained a
+`connectors` key so packs can declare them.
+**Worksession complete.**
+
+Goal:
+- specify the intent-driven workflow story for "create a new stream processor with SDK v3"
+
+Suggested slice:
+- end-to-end user story
+- required skills
+- required MCP/tool interactions
+- trust/certification checkpoints
+
+### Worksession 43. Connector expansion specification
+
+**Delivered:** `docs/connector-expansion.md` — how Pinot, Kafka, and Kinesis
+fit the model: Pinot as a query engine (the existing port fits 1:1); Kafka
+and Kinesis as a new **stream-metadata** connector class (topics/streams as
+"tables", `data.query` refused by the contract) so catalog reads stay safe
+while the firehose stays out of the read plane; the **contract direction**
+(per-source capability flags with explicit refusal codes, unchanged tool
+names, env/readiness conventions); the **read-only vs operational boundary**
+table (metadata reads allowed; produce/consume/offset/admin refused; bounded
+sampling proposed, policy-gated, unscheduled); the **registry metadata
+fields** (authz `topics`/`consumer_groups` patterns — stream names use `topics`, a
+`connectors` frontmatter field compiled into `connector_requirements` for
+discovery, readiness rows, ordinary ontology vocabulary); an implementation
+slicing plan; and implemented-now vs proposed-next. Pairs with WS42's SDK v3
+story. **Follow-up delivered:** the Pinot connector (mock + real query path
+via the broker's `/query/sql`, controller metadata, readiness row, bearer
+token support, golden-path + fetch-seam tests), the **capability-flag
+contract** (the router refuses unsupported verbs before dispatch with
+explicit codes), and the **Kafka stream-metadata connector** (topics,
+partitions/config/Schema-Registry/lag detail, contract refusal for
+`data.query`, admin seam + fake tests), plus the **Kinesis stream-metadata
+connector** (streams with prefix/paging, summary + bounded shard detail,
+best-effort CloudWatch `IteratorAge` consumer lag — three-period window,
+clamped period, degrade-not-fail — contract refusal), and the **connector
+declarations follow-up**: the `connectors` frontmatter/manifest key compiles
+into `connector_requirements` (invalid entries dropped with warnings),
+skill drafts accept and validate the field (malformed entries refused with
+`CONNECTOR_REQUIREMENT_INVALID`), and `GET /v1/search` / `registry.search`
+filter skills by their active version's declarations (bare `<source>`
+matches the source; `<source>:<glob>` matches the requirement text; agents
+unaffected). **Authz follow-ups delivered:** Kafka consumer-group authz is
+enforced — `AUTHZ_RULES_JSON` `consumer_groups` patterns are threaded through
+the policy decision and bound both the consumer-group lag reads and the
+`data.describe_table` detail (explicit grant; absent exposes none; truncation
+counts only visible groups) — and `data.list_tables` results are filtered to
+the effective object allowlist (`topics` when set, otherwise `tables`) across
+all connectors before limit/truncation. Object-pattern resolution is unified:
+`data.query` now honors `topics` the same way as describe/list, so a rule
+configuring `topics` cannot leave queries on the default `tables` wildcard;
+query references that omit a restricted database/schema scope fail closed
+instead of resolving against connector defaults.
+**Worksession complete.**
+
+Goal:
+- define how Pinot, Kafka, and Kinesis fit the model
+
+Suggested slice:
+- connector contract direction
+- read-only vs operational boundaries
+- registry metadata fields needed for these systems
+
+### Worksession 44. Graph UX deepening
+
+**Delivered:** edge-type filters (per-predicate toggles built from the loaded
+subgraph), a demo-only toggle (server-computed `signet-demo` provenance
+marker; hides non-demo skills/agents/versions while structural nodes stay as
+context), expand-neighbors (button or double-click fetches one hop through
+the webapp's `/api/registry/graph` proxy and merges it into the live canvas
+with a re-layout), and node-detail navigation (copy URN, "Re-root here",
+canonical detail link); the node/edge chips report total vs visible counts
+live. Covered by the unit render tests plus headless-browser smoke checks
+(filters change visible counts; expand reports its merge), and verified
+live against the demo.
+**Worksession complete.**
+
+Goal:
+- make the graph explorer more useful for daily operator work
+
+Suggested slice:
+- edge-type filters
+- demo-only toggle
+- expand-neighbors interaction
+- better node detail navigation
+
+### Worksession 45. Beta trustability package
+
+**Follow-up delivered:** recertification queue and revalidation job inspection
+is exposed read-only through MCP (`registry.get_recertification_queue`,
+`registry.list_revalidation_jobs`, `registry.get_revalidation_job`), TS/Python
+SDKs, CLI (`registry-operator recertification queue`,
+`revalidation jobs|job`), and the anonymous read-only webapp page
+`/revalidation` (list + exact job detail with local `job_id` validation and
+fail-soft sections; `/recertification` links to it), with missing jobs failing
+explicitly and no writes or job execution.
+
+**Delivered:** `docs/beta-trustability.md` + `scripts/beta-readiness.sh` —
+the operator-facing package: the five beta guarantees and where they bind; an
+**14-check readiness battery** (ok / WARN / FAIL with evidence; WARNs honest
+but non-blocking, FAILs exit non-zero) covering health, the boundary
+fingerprint, the MCP tool surface, trust roots, transparency posture, policy
+package gate readability/coverage, recertification queue posture,
+operator-current ontology declarations, ontology impact attention (certified
+drift/unreadable/evidence-mismatch rows), certification share, review queue,
+data-source readiness, advisories, and the optional lock doctor — runnable after every deploy and in
+the environment pipeline, **verified live** against the demo in the historical
+pre-expansion 11-check run (7 ok / 4 warn / 0 fail, demo warns expected); the certification workflow recipe (policy →
+predict → validate → review → sign → certify → prove → hand off → recertify)
+with each step's evidence; the safe-to-use read surfaces table; and the beta
+exit checklist with honest boundaries.
+**Follow-up delivered:** bootstrap manifests can register `ontology_packages`
+and `policy_packages` (legacy JSON or authored Turtle formats, with package
+lineage/gates) and bind `governance` policy/ontology versions and metadata into
+seeded skills and agents; packages seed before skills/agents and bootstrap
+reports include seeded package identities. Artifact retrieval hardening:
+`GET|HEAD /v1/artifacts/{sha256}` now serves a strong `ETag` and immutable
+`Cache-Control` with digest-verified `If-None-Match` 304 responses, and
+`registry-operator pull` reuses locally re-hashed unchanged artifacts via
+conditional GETs.
+**Worksession complete.**
+
+Goal:
+- prepare a credible internal beta around trusted discovery/load and approved data/process skills
+
+Suggested slice:
+- stronger trust docs
+- stronger operational readiness checks
+- stronger certification workflows
+
+## Practical recommendation
+
+If the project wants quick internal adoption, the best short path is:
+
+1. Make one or two killer apps work extremely well.
+2. Make their skills obviously trustworthy.
+3. Make discovery/load dead simple through MCP.
+4. Keep the graph and metadata explainable to humans.
+
+The strongest immediate bet is:
+- trusted MCP data access over approved sources
+- plus a smaller operational/process skill story
+- while continuing the trust/transparency line far enough to validate a realistic sample graph against a persistent backend
+
+That gives “quick time to great value” much faster than trying to make the registry solve every knowledge-management problem at once.

@@ -1,0 +1,868 @@
+#!/usr/bin/env node
+// Static site builder for signet-trust.com.
+// Handcrafted pages + rendered Signet docs -> dist/ for Cloudflare Pages.
+
+import { mkdirSync, rmSync, writeFileSync, copyFileSync, existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { SITE, nav, footer, head, sealMark, kicker, terminal } from "./lib.mjs";
+import { DOCS, DOC_GROUPS, renderDoc, GITHUB } from "./docs.mjs";
+
+const ROOT = resolve(fileURLToPath(import.meta.url), "..", "..");
+const DIST = join(ROOT, "dist");
+const MIRROR = join(ROOT, "content", "docs-mirror");
+const STYLES = join(ROOT, "styles", "site.css");
+
+/* ------------------------------------------------------------------ */
+/* Shared fragments                                                    */
+/* ------------------------------------------------------------------ */
+
+const SCRIPT = `<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var t = document.querySelector(".nav-toggle");
+  var n = document.querySelector(".site-nav");
+  if (t && n) t.addEventListener("click", function () {
+    var open = n.classList.toggle("open");
+    t.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+});
+</script>`;
+
+function withScript(html) {
+  return html.replace("</body>", `${SCRIPT}\n</body>`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Home                                                                */
+/* ------------------------------------------------------------------ */
+
+function heroSection() {
+  return `<section class="hero">
+  <div class="shell hero-grid">
+    <div>
+      <p class="kicker">Open source · Graph-first semantic governance</p>
+      <h1>The <em>seal of approval</em> for agents and skills.</h1>
+      <p class="lede">Signet governs meaning, release state, and evidence. Every trusted publication of an agent or skill is cryptographically signed, transparency-logged, and replayable — loadable by humans and AI agents alike.</p>
+      <div class="hero-ctas">
+        <a class="btn btn-primary btn-lg" href="/docs/local-demo/">Get started</a>
+        <a class="btn btn-outline-dark btn-lg" href="/download/">Download</a>
+      </div>
+      <div class="hero-pills">
+        <span class="pill">SHACL</span>
+        <span class="pill">Merkle log</span>
+        <span class="pill">PROV-O</span>
+        <span class="pill">ML-DSA-65</span>
+        <span class="pill">MCP</span>
+        <span class="pill">TUF</span>
+        <span class="pill">in-toto / SLSA</span>
+      </div>
+    </div>
+    <div class="hero-seal" aria-hidden="true">${sealMark({})}</div>
+  </div>
+</section>`;
+}
+
+function trustSection() {
+  const cards = [
+    {
+      n: "01",
+      t: "Durable identity, immutable releases",
+      d: "Logical AGENT and SKILL identities stay stable while every AGENT_VERSION and SKILL_VERSION snapshot is immutable, with a real lifecycle: draft → validated → published → certified, plus deprecated, revoked, archived, and rejected.",
+      href: "/docs/registry-model/",
+      l: "The registry model",
+    },
+    {
+      n: "02",
+      t: "Layered validation, not a single approval",
+      d: "W3C SHACL graph-shape and policy validation, dual-ontology checks, advisory LLM analysis, and human review — each stage emits machine-readable evidence instead of a rubber stamp.",
+      href: "/docs/governance-model/",
+      l: "Governance model",
+    },
+    {
+      n: "03",
+      t: "Cryptographic trust",
+      d: "Publication envelopes canonicalized as JSON (RFC 8785) and RDF (RDFC-1.0), signed with detached operational and semantic signatures, verified against trusted keys — with native ML-DSA-65 post-quantum support.",
+      href: "/docs/supply-chain-model/",
+      l: "Supply-chain model",
+    },
+    {
+      n: "04",
+      t: "Transparency-logged governance",
+      d: "Every lifecycle operation lands in an append-only Merkle log with inclusion proofs and verifier replay, anchored to a Tessera-backed transparency log with checkpoints, witnesses, quorum, and gossip.",
+      href: "/docs/tessera/",
+      l: "Transparency log",
+    },
+    {
+      n: "05",
+      t: "Replayable provenance",
+      d: "PROV-O links every snapshot to the activities, agents, policies, ontologies, and evidence that produced it — exportable as canonical RDF with detached provenance signatures.",
+      href: "/docs/registry-model/",
+      l: "Provenance in the model",
+    },
+    {
+      n: "06",
+      t: "Verify before you trust",
+      d: "Verify-then-load consumer helpers, TUF-style root/targets metadata with threshold roles, WORM artifact storage, signed webhooks, and an operator CLI that re-hashes and re-verifies everything locally.",
+      href: "/docs/beta-trustability/",
+      l: "Trust posture",
+    },
+  ];
+  const html = cards
+    .map(
+      (c) => `<a class="card" href="${c.href}">
+    <span class="card-num">${c.n}</span>
+    <h3>${c.t}</h3>
+    <p>${c.d}</p>
+    <span class="card-link">${c.l}</span>
+  </a>`
+    )
+    .join("");
+  return `<section class="section section-dark">
+  <div class="shell">
+    <div class="section-head">
+      <p class="kicker">Zero trust for agent artifacts</p>
+      <h2>Trust is evidence, not opinion.</h2>
+      <p class="sub">Useful agent files, skills, and process knowledge proliferate faster than governance. Signet gives humans and agents one governed source of truth for discovery, loading, provenance, lifecycle, and certification.</p>
+    </div>
+    <div class="card-grid cols-3">${html}</div>
+  </div>
+</section>`;
+}
+
+function flowSection() {
+  const steps = ["discover", "inspect", "load", "trust", "use", "certify", "recertify"];
+  const flow = steps
+    .map(
+      (s, i) =>
+        `<span class="flow-step${s === "trust" ? " trust" : ""}">${s}</span>${
+          i < steps.length - 1 ? '<span class="flow-arrow" aria-hidden="true">→</span>' : ""
+        }`
+    )
+    .join("");
+  return `<section class="section section-dark" style="padding-top:0">
+  <div class="shell">
+    <div class="section-head">
+      <p class="kicker">The happy path</p>
+      <h2>One governed path from discovery to certification.</h2>
+      <p class="sub">The intended lifecycle for every skill and agent that enters the registry — each step produces evidence the next one can check.</p>
+    </div>
+    <div class="flow">${flow}</div>
+    <p class="arch-caption">Recertification expires, revalidates, and can be scheduled — so trust decays deliberately instead of silently. <a href="/docs/governance-model/">Read the governance model →</a></p>
+  </div>
+</section>`;
+}
+
+function quickstartSection() {
+  const term = terminal({
+    title: "quickstart — no Docker, no AWS, no Kubernetes",
+    lines: [
+      "# requires Node.js 24+",
+      "for d in service/api service/mcp service/webapp/knowledge-manager client/registry-cli; do",
+      "  (cd \"$d\" && npm ci)",
+      "done",
+      "",
+      "scripts/demo-local.sh demo",
+      "",
+      "# registry is up: API :3100 · MCP :3000 · web console :3200",
+      "curl -s http://localhost:3100/healthz",
+    ],
+  });
+  return `<section class="section">
+  <div class="shell">
+    <div class="section-head">
+      <p class="kicker">Get started</p>
+      <h2>A governed registry, running locally in minutes.</h2>
+      <p class="sub">The demo boots the management API, the AI-facing MCP gateway, and the web console against local SQLite, JSON-file graph, and filesystem CAS backends — then seeds a blessed demo pack: one agent and two published skills validated through W3C SHACL.</p>
+    </div>
+    ${term}
+    <p class="arch-caption" style="margin-top:20px">
+      <a href="/docs/local-demo/">Full local demo walkthrough</a> ·
+      <a href="/docs/blessed-demo-path/">the blessed demo path</a> ·
+      <a href="${GITHUB}/blob/main/DEMO.md">recorded demo story</a>
+    </p>
+  </div>
+</section>`;
+}
+
+function demoSection() {
+  return `<section class="section section-rule">
+  <div class="shell">
+    <div class="section-head">
+      <p class="kicker">See it run</p>
+      <h2>Policy registration, a rejected draft, a verified publication.</h2>
+      <p class="sub">The recorded walkthrough covers the whole loop: register a SHACL policy, watch a draft get rejected, publish with verified signatures, and inspect everything in the web console.</p>
+    </div>
+    <figure class="demo-frame">
+      <figcaption class="demo-bar"><span class="t-dot"></span><span class="t-dot"></span><span class="t-dot"></span><span class="demo-url">signet knowledge-manager — localhost:3200</span></figcaption>
+      <img src="/docs-demo/signet-demo.gif" alt="Recorded Signet demo: policy registration, rejected draft, verified publication, and the web console" loading="lazy">
+    </figure>
+    <p class="arch-caption" style="margin-top:18px">
+      Full video: <a href="${GITHUB}/blob/main/docs/demo/signet-demo.mp4">signet-demo.mp4</a> ·
+      <a href="/docs/blessed-demo-path/">run it yourself</a>
+    </p>
+  </div>
+</section>`;
+}
+
+function archSection() {
+  return `<section class="section section-dark">
+  <div class="shell">
+    <div class="section-head">
+      <p class="kicker">How it works</p>
+      <h2>Three canonical planes, one governance core.</h2>
+      <p class="sub">Humans drive the management API, agents read through MCP, and every write lands in the same canonical core with its graph store, content-addressed artifact store, and optional transparency sidecars.</p>
+    </div>
+    <div class="arch">
+      <div class="arch-row two">
+        <a class="arch-box arch-link" href="/docs/api-reference/">
+          <div class="arch-name">service/api — management plane :3100</div>
+          <div class="arch-sub">Humans, webapps, and CI/CD</div>
+        </a>
+        <a class="arch-box arch-link" href="/docs/mcp-onboarding/">
+          <div class="arch-name">service/mcp — AI read plane :3000</div>
+          <div class="arch-sub">Agents, SDKs, CLI — read-only, no writes</div>
+        </a>
+      </div>
+      <div class="arch-connector">↓</div>
+      <div class="arch-row">
+        <div class="arch-box core">
+          <div class="arch-name">service/registry — canonical governance core</div>
+          <div class="arch-sub">Lifecycle, policy gates, evidence, signatures, provenance</div>
+        </div>
+      </div>
+      <div class="arch-connector">↓</div>
+      <div class="arch-row three">
+        <div class="arch-box">
+          <div class="arch-name">Graph store</div>
+          <div class="arch-sub">JSON-file · Fuseki · D1</div>
+        </div>
+        <div class="arch-box">
+          <div class="arch-name">Artifact store</div>
+          <div class="arch-sub">filesystem · S3 · R2, WORM-capable</div>
+        </div>
+        <div class="arch-box">
+          <div class="arch-name">Optional sidecars</div>
+          <div class="arch-sub">Tessera transparency · SHACL-AF runtime</div>
+        </div>
+      </div>
+      <p class="arch-caption">Typed SDKs for TypeScript and Python, an operator CLI, and a Cloudflare-native Worker + D1 lane. <a href="/docs/service-map/">Full service map →</a></p>
+    </div>
+  </div>
+</section>`;
+}
+
+function examplesTeaserSection() {
+  const cards = [
+    {
+      t: "Run the blessed demo",
+      d: "Boot the whole registry locally and seed a governed demo pack — no cloud account required.",
+      href: "/examples/#run-the-blessed-demo",
+    },
+    {
+      t: "Verify a publication",
+      d: "Recompute canonical digests, check detached signatures, and require ML-DSA-65 coverage — client-side, exit non-zero on failure.",
+      href: "/examples/#verify-before-you-trust",
+    },
+    {
+      t: "Transparency proofs",
+      d: "Seed a witness quorum, observe gossip, and replay inclusion proofs against the append-only governance log.",
+      href: "/examples/#transparency-proofs",
+    },
+  ];
+  const html = cards
+    .map(
+      (c) => `<a class="card" href="${c.href}">
+    <h3>${c.t}</h3>
+    <p>${c.d}</p>
+    <span class="card-link">Walk through it</span>
+  </a>`
+    )
+    .join("");
+  return `<section class="section">
+  <div class="shell">
+    <div class="section-head">
+      <p class="kicker">Examples</p>
+      <h2>Proof over promises.</h2>
+      <p class="sub">Every example is a command you can run against a real registry, ending in something checkable.</p>
+    </div>
+    <div class="card-grid cols-3">${html}</div>
+    <p class="arch-caption" style="margin-top:22px"><a href="/examples/">All examples →</a></p>
+  </div>
+</section>`;
+}
+
+function buildHome() {
+  const content =
+    heroSection() +
+    trustSection() +
+    flowSection() +
+    quickstartSection() +
+    demoSection() +
+    archSection() +
+    examplesTeaserSection();
+  return withScript(
+    pageShell({
+      title: "Signet — the seal of approval for agents and skills",
+      description: SITE.description,
+      path: "/",
+      active: "",
+      darkNav: true,
+      content,
+    })
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Examples page                                                       */
+/* ------------------------------------------------------------------ */
+
+function exampleBlock({ id, n, t, d, code, lang, more, moreHref }) {
+  return `<div class="example-block" id="${id}">
+  <h3><span class="card-num">${n}</span>${t}</h3>
+  <p>${d}</p>
+  <pre><code class="language-${lang}">${code}</code></pre>
+  <a class="more" href="${moreHref}">${more}</a>
+</div>`;
+}
+
+function buildExamples() {
+  const blocks = [
+    exampleBlock({
+      id: "run-the-blessed-demo",
+      n: "01",
+      t: "Run the blessed demo",
+      d: "Bring the entire registry up on your machine: management API, MCP gateway, and web console against local backends, then seed one agent and two published skills validated through W3C SHACL.",
+      lang: "bash",
+      code: `git clone https://github.com/therandomsecurityguy/signet
+cd signet
+
+for d in service/api service/mcp service/webapp/knowledge-manager client/registry-cli; do
+  (cd "$d" && npm ci)
+done
+
+scripts/demo-local.sh demo
+
+# check the three surfaces
+curl -s http://localhost:3100/healthz   # management API
+curl -s http://localhost:3000/healthz   # MCP gateway
+curl -s http://localhost:3200/healthz   # web console`,
+      more: "Local demo walkthrough",
+      moreHref: "/docs/local-demo/",
+    }),
+    exampleBlock({
+      id: "verify-before-you-trust",
+      n: "02",
+      t: "Verify before you trust",
+      d: "The operator CLI re-verifies publications locally: canonical digest recomputation over the frozen envelope, detached-signature checks against trusted keys fetched from the registry, and post-quantum coverage reporting. --strict makes failure exit non-zero.",
+      lang: "bash",
+      code: `# server verdicts + client-side checks (canonical digest, signatures)
+registry-operator verify publication --skill tame-llama --version 1 --strict
+
+# re-verify the PROV-O provenance trail and its detached signatures
+registry-operator verify provenance --skill tame-llama --version 1
+
+# reproduce validated-report signature verdicts locally
+registry-operator verify report-signatures --skill tame-llama --version 1
+
+# download artifact bytes and re-hash them
+registry-operator verify artifact --sha256 <hex>`,
+      more: "Trust posture and the certification recipe",
+      moreHref: "/docs/beta-trustability/",
+    }),
+    exampleBlock({
+      id: "policy-gates",
+      n: "03",
+      t: "Gate publications with SHACL policy",
+      d: "Policy packages are authored as W3C SHACL Turtle and registered as publish/certify gates. The recommended pqc-required template blocks certification unless a verified ML-DSA-65 (FIPS 204) detached signature from a trusted key is attached — keyless Fulcio signatures don't satisfy it.",
+      lang: "turtle",
+      code: `# register the post-quantum gate (docs/policy-templates/pqc-required.ttl)
+POST /v1/policy-packages
+{
+  "policy_version": "policy/pqc-required/v1",
+  "author": "<you>",
+  "shapes_format": "shacl-turtle",
+  "shapes": "<contents of pqc-required.ttl>",
+  "require_pqc_signature": true
+}`,
+      more: "Policy template library",
+      moreHref: "/docs/policy-templates/",
+    }),
+    exampleBlock({
+      id: "transparency-proofs",
+      n: "04",
+      t: "Transparency proofs",
+      d: "Every lifecycle operation emits a canonical event into an append-only Merkle log, anchored to a Tessera-backed transparency log. The committed sample graph models two witnesses, gossip, and a conflicting checkpoint observation.",
+      lang: "bash",
+      code: `cd client/registry-cli
+
+# inspect the sample without running the stack
+npm run dev -- seed transparency-sample --spec examples/transparency/sample-graph.spec.json --dry-run
+
+# seed it through the real operator path and print the human proof report
+npm run dev -- seed transparency-sample --api-token "<api-token>" \\
+  --spec examples/transparency/sample-graph.spec.json --human-proof-report`,
+      more: "Transparency log: Tessera",
+      moreHref: "/docs/tessera/",
+    }),
+    exampleBlock({
+      id: "offline-tuf",
+      n: "05",
+      t: "Offline TUF-style root verification",
+      d: "Opt-in root/targets metadata with threshold roles — PQC-required thresholds by default — can be verified fully offline against a pinned root, with snapshot/timestamp chains, mirrors, and bounded delegations.",
+      lang: "bash",
+      code: `registry-operator verify tuf-root --root root.json --sha256 <root-hex>
+
+registry-operator verify tuf-snapshot --root root.json --root-sha256 <hex> \\
+  --snapshot snapshot.json --targets targets.json
+
+# classical-only verification is opt-in: --allow-classical`,
+      more: "TUF-style metadata",
+      moreHref: "/docs/tuf-metadata/",
+    }),
+    exampleBlock({
+      id: "agent-mcp",
+      n: "06",
+      t: "Onboard an agent through MCP",
+      d: "The MCP gateway is a thin, read-only adapter exposing registry.* tools and native resources. Agents discover skills, inspect evidence, and load verified artifacts — the demo even emits a ready-made Cursor config.",
+      lang: "bash",
+      code: `# the local demo writes a Cursor MCP config block and scripted prompts
+scripts/demo-local.sh demo
+
+# point any MCP client at:
+http://localhost:3000
+
+# read surfaces: discovery, version history, trust posture,
+# attention inbox, governance event feed, bounded graph reads`,
+      more: "MCP onboarding",
+      moreHref: "/docs/mcp-onboarding/",
+    }),
+  ];
+
+  const content = `<section class="docs-hero">
+  <div class="shell">
+    ${kicker("Examples")}
+    <h1>Proof over promises.</h1>
+    <p>Each walkthrough ends in something checkable — a verdict, a proof, a digest, a non-zero exit code. Run them against a local registry first, then against yours.</p>
+  </div>
+</section>
+<section class="section-tight">
+  <div class="shell">
+  ${blocks.join("\n")}
+  </div>
+</section>`;
+
+  return withScript(
+    pageShell({
+      title: "Examples — Signet",
+      description:
+        "Hands-on Signet examples: run the demo, verify publications, gate with SHACL policy, replay transparency proofs, verify TUF metadata offline, and onboard agents via MCP.",
+      path: "/examples/",
+      active: "/examples/",
+      content,
+    })
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Download page                                                       */
+/* ------------------------------------------------------------------ */
+
+function buildDownload() {
+  const content = `<section class="docs-hero">
+  <div class="shell">
+    ${kicker("Download")}
+    <h1>Get Signet.</h1>
+    <p>Release-tagged, immutable, digest-pinned artifacts only — container images signed keyless with cosign, build-provenance attestations, and SPDX SBOMs. Verify before you pin.</p>
+  </div>
+</section>
+
+<section class="section-tight">
+  <div class="shell dl-grid">
+
+    <div class="dl-card">
+      <span class="dl-kind">Source</span>
+      <h3>GitHub</h3>
+      <p>Clone the repository and run the local demo with Node.js 24+. No cloud account, no static credentials.</p>
+      <code>git clone https://github.com/therandomsecurityguy/signet</code>
+      <div class="dl-links">
+        <a href="${GITHUB}" rel="noopener">Repository</a>
+        <a href="${GITHUB}/releases" rel="noopener">Releases</a>
+      </div>
+    </div>
+
+    <div class="dl-card">
+      <span class="dl-kind">Containers</span>
+      <h3>GHCR images</h3>
+      <p>Release workflow publishes immutable, digest-pinned images for api, mcp, webapp, and the tessera-sidecar.</p>
+      <code>ghcr.io/therandomsecurityguy/signet/{api,mcp,webapp,tessera-sidecar}</code>
+      <div class="dl-links">
+        <a href="${GITHUB}/pkgs/container%2Fsignet" rel="noopener">Packages</a>
+        <a href="/docs/runbooks/deploy/">Deploy runbook</a>
+      </div>
+    </div>
+
+    <div class="dl-card">
+      <span class="dl-kind">Kubernetes</span>
+      <h3>Helm chart</h3>
+      <p>The <code style="font-size:12px">charts/signet</code> chart ships with every release, alongside Terraform modules for the AWS/EKS path.</p>
+      <code>helm install signet charts/signet</code>
+      <div class="dl-links">
+        <a href="${GITHUB}/tree/main/charts/signet" rel="noopener">Chart source</a>
+        <a href="/docs/runbooks/deploy/">Deploy runbook</a>
+      </div>
+    </div>
+
+    <div class="dl-card">
+      <span class="dl-kind">Clients</span>
+      <h3>SDKs &amp; CLI</h3>
+      <p>Typed read-first SDKs and the registry-operator CLI, published through a staged npm run with maintainer approval.</p>
+      <code>npm install @signet-registry/sdk @signet-registry/operator</code>
+      <div class="dl-links">
+        <a href="${GITHUB}/tree/main/client/registry-sdk" rel="noopener">TypeScript SDK</a>
+        <a href="${GITHUB}/tree/main/client/registry-sdk-py" rel="noopener">Python SDK</a>
+        <a href="${GITHUB}/tree/main/client/registry-cli" rel="noopener">Operator CLI</a>
+        <a href="/docs/runbooks/npm-release/">Release runbook</a>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section class="section section-rule">
+  <div class="shell">
+    <div class="section-head">
+      <p class="kicker">Verify the release</p>
+      <h2>Trust, but verify — starting with us.</h2>
+      <p class="sub">Every release is signed keyless (cosign) with build-provenance attestations and SPDX SBOMs. Verify signatures before pinning or applying a release.</p>
+    </div>
+    ${terminal({
+      title: "verify-release-signatures.sh",
+      lines: [
+        "# from the signet repository",
+        "scripts/verify-release-signatures.sh <tag>",
+        "",
+        "# provenance and SBOM attestations",
+        "gh attestation verify oci://ghcr.io/therandomsecurityguy/signet/api@sha256:...",
+      ],
+    })}
+    <p class="arch-caption" style="margin-top:20px">
+      <a href="/docs/runbooks/deploy/">Deploy runbook</a> ·
+      <a href="/docs/runbooks/keyless-publishing/">Keyless publishing</a> ·
+      <a href="/docs/supply-chain-model/">Supply-chain security model</a>
+    </p>
+  </div>
+</section>`;
+
+  return withScript(
+    pageShell({
+      title: "Download — Signet",
+      description:
+        "Download and verify Signet: GitHub releases, digest-pinned GHCR container images, the Helm chart, and typed client SDKs.",
+      path: "/download/",
+      active: "/download/",
+      content,
+    })
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Docs index                                                          */
+/* ------------------------------------------------------------------ */
+
+function buildDocsIndex() {
+  const groups = DOC_GROUPS.map((g) => {
+    const cards = g.docs
+      .map((d) => {
+        const doc = DOCS.find((x) => x.file === d[0]);
+        return `<a class="card doc-card" href="/docs/${doc.slug}/" data-doc-title="${doc.title.toLowerCase()} ${doc.blurb.toLowerCase()}">
+      <h3>${doc.title}</h3>
+      <p>${doc.blurb}</p>
+      <span class="card-link">Read</span>
+    </a>`;
+      })
+      .join("");
+    return `<div class="docs-group" data-group="${g.title.toLowerCase()}">
+    <h2>${g.title}</h2>
+    <div class="card-grid">${cards}</div>
+  </div>`;
+  }).join("\n");
+
+  const content = `<section class="docs-hero">
+  <div class="shell">
+    ${kicker("Documentation")}
+    <h1>Everything Signet does, written down.</h1>
+    <p>Signet is a graph-first semantic governance registry for agents and skills. Start with the roadmap and the governance model, run the local demo, then go deep on policy, transparency, and supply-chain trust.</p>
+    <input class="doc-search" id="doc-search" type="search" placeholder="Filter the docs — try “shacl”, “tuf”, “mcp”…" aria-label="Filter documentation">
+  </div>
+</section>
+<section class="section-tight">
+  <div class="shell">
+  ${groups}
+  </div>
+</section>
+${docSearchScript()}`;
+
+  return withScript(
+    pageShell({
+      title: "Documentation — Signet",
+      description:
+        "Signet documentation: governance model, registry model, API reference, MCP onboarding, transparency log, TUF metadata, policy templates, and runbooks.",
+      path: "/docs/",
+      active: "/docs/",
+      content,
+    })
+  );
+}
+
+function docSearchScript() {
+  return `<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var input = document.getElementById("doc-search");
+  if (!input) return;
+  var groups = Array.prototype.slice.call(document.querySelectorAll(".docs-group"));
+  input.addEventListener("input", function () {
+    var q = input.value.trim().toLowerCase();
+    groups.forEach(function (group) {
+      var visible = 0;
+      Array.prototype.slice.call(group.querySelectorAll(".doc-card")).forEach(function (card) {
+        var hay = card.getAttribute("data-doc-title");
+        var show = !q || hay.indexOf(q) !== -1;
+        card.classList.toggle("is-hidden", !show);
+        if (show) visible++;
+      });
+      group.classList.toggle("is-empty", visible === 0);
+    });
+  });
+});
+</script>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Doc pages                                                           */
+/* ------------------------------------------------------------------ */
+
+function sidebar(activeSlug) {
+  const html = DOC_GROUPS.map((g) => {
+    const links = g.docs
+      .map((d) => {
+        const doc = DOCS.find((x) => x.file === d[0]);
+        const active = doc.slug === activeSlug ? " is-active" : "";
+        return `<a href="/docs/${doc.slug}/"${active}>${doc.title}</a>`;
+      })
+      .join("");
+    return `<h4>${g.title}</h4>${links}`;
+  }).join("\n");
+  return `<aside class="docs-sidebar" aria-label="Documentation navigation">${html}</aside>`;
+}
+
+function tocMarkup(headings) {
+  if (!headings.length) return "";
+  const links = headings
+    .map(
+      (h) =>
+        `<a href="#${h.slug}" class="${h.depth === 3 ? "d3" : "d2"}">${h.text}</a>`
+    )
+    .join("");
+  return `<nav class="toc" aria-label="On this page"><h5>On this page</h5>${links}</nav>`;
+}
+
+function buildDocPage(doc, index) {
+  const { html, headings } = renderDoc(doc);
+  const group = DOC_GROUPS.find((g) => g.docs.some((d) => d[0] === doc.file));
+  const prev = DOCS[index - 1];
+  const next = DOCS[index + 1];
+  const editHref = `${GITHUB}/blob/main/docs/${doc.file}.md`;
+
+  const content = `<div class="shell docs-shell docs-with-toc">
+  ${sidebar(doc.slug)}
+  <article class="docs-main">
+    <div class="docs-meta">
+      <a class="crumb" href="/docs/">Docs</a>
+      <span aria-hidden="true">/</span>
+      <span class="crumb" style="color:var(--wax)">${group.title}</span>
+    </div>
+    <div class="docs-body prose">
+      <h1>${doc.title}</h1>
+      <p class="docs-lede" style="color:var(--muted);font-size:17.5px;margin-top:0">${doc.blurb}</p>
+      ${html}
+      <a class="edit-link" href="${editHref}" rel="noopener">✎ Edit this page on GitHub</a>
+    </div>
+    <nav class="docs-footer-nav" aria-label="Adjacent pages">
+      ${prev ? `<a class="prev" href="/docs/${prev.slug}/"><span class="dir">← Previous</span><div class="label">${prev.title}</div></a>` : "<span></span>"}
+      ${next ? `<a class="next" href="/docs/${next.slug}/"><span class="dir">Next →</span><div class="label">${next.title}</div></a>` : "<span></span>"}
+    </nav>
+  </article>
+  ${tocMarkup(headings)}
+</div>`;
+
+  return withScript(
+    pageShell({
+      title: `${doc.title} — Signet Docs`,
+      description: doc.blurb,
+      path: `/docs/${doc.slug}/`,
+      active: "/docs/",
+      content,
+      bodyClass: "",
+    })
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 404                                                                 */
+/* ------------------------------------------------------------------ */
+
+function build404() {
+  const content = `<section class="notfound">
+  <div class="shell">
+    <p class="kicker">404</p>
+    <h1>Unsealed.</h1>
+    <p>This page never made it past validation.</p>
+    <a class="btn btn-primary" href="/">Back to the seal</a>
+  </div>
+</section>`;
+  return withScript(
+    pageShell({
+      title: "Page not found — Signet",
+      description: "This page could not be found.",
+      path: "/404.html",
+      content,
+      darkNav: false,
+    })
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Shell (proper definition)                                           */
+/* ------------------------------------------------------------------ */
+
+function pageShell({ title, description, path, active, darkNav = false, content }) {
+  const headHtml = head({ title, description, path });
+  return `<!doctype html>
+<html lang="en">
+<head>
+${headHtml}
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+${nav({ active, dark: darkNav })}
+<main id="main">
+${content}
+</main>
+${footer()}
+</body>
+</html>`;
+}
+
+import { readFileSync as _rf } from "node:fs";
+let _css = null;
+function readCss() {
+  if (!_css) _css = _rf(STYLES, "utf8");
+  return _css;
+}
+
+/* ------------------------------------------------------------------ */
+/* Orchestrator                                                        */
+/* ------------------------------------------------------------------ */
+
+rmSync(DIST, { recursive: true, force: true });
+
+const dirs = [
+  DIST,
+  join(DIST, "docs"),
+  join(DIST, "docs-img"),
+  join(DIST, "docs-demo"),
+  join(DIST, "docs", "runbooks"),
+  join(DIST, "docs", "policy-templates"),
+];
+for (const d of dirs) mkdirSync(d, { recursive: true });
+
+// Styles + static assets
+writeFileSync(join(DIST, "site.css"), readCss());
+if (existsSync(join(MIRROR, "images"))) {
+  for (const f of ["signet-lockup.png"]) {
+    const src = join(MIRROR, "images", f);
+    if (existsSync(src)) copyFileSync(src, join(DIST, f));
+  }
+}
+const demoGif = join(MIRROR, "demo", "signet-demo.gif");
+const demoMp4 = join(MIRROR, "demo", "signet-demo.mp4");
+if (existsSync(demoGif)) copyFileSync(demoGif, join(DIST, "docs-demo", "signet-demo.gif"));
+if (existsSync(demoMp4)) copyFileSync(demoMp4, join(DIST, "docs-demo", "signet-demo.mp4"));
+
+// Favicon, CNAME, headers, robots
+writeFileSync(join(DIST, "favicon.svg"), faviconSvg());
+writeFileSync(join(DIST, "CNAME"), "signet-trust.com\n");
+writeFileSync(
+  join(DIST, "_headers"),
+  `/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+`
+);
+writeFileSync(
+  join(DIST, "robots.txt"),
+  `User-agent: *\nAllow: /\nSitemap: ${SITE.url}/sitemap.xml\n`
+);
+
+// Policy template .ttl files served alongside the rendered doc page
+const ttlDir = join(MIRROR, "policy-templates");
+if (existsSync(ttlDir)) {
+  for (const f of ["pqc-required.ttl", "sbom-required.ttl", "human-review-required.ttl", "description-required.ttl", "trusted-publisher.ttl"]) {
+    const src = join(ttlDir, f);
+    if (existsSync(src)) copyFileSync(src, join(DIST, "docs", "policy-templates", f));
+  }
+}
+
+// Pages
+writeFileSync(join(DIST, "index.html"), buildHome());
+mkdirSync(join(DIST, "examples"), { recursive: true });
+mkdirSync(join(DIST, "download"), { recursive: true });
+writeFileSync(join(DIST, "examples", "index.html"), buildExamples());
+writeFileSync(join(DIST, "download", "index.html"), buildDownload());
+writeFileSync(join(DIST, "docs", "index.html"), buildDocsIndex());
+writeFileSync(join(DIST, "404.html"), build404());
+
+// Doc pages
+DOCS.forEach((doc, i) => {
+  const outDir = doc.slug.includes("/")
+    ? join(DIST, "docs", doc.slug)
+    : join(DIST, "docs", doc.slug);
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, "index.html"), buildDocPage(doc, i));
+});
+
+// Sitemap
+const urls = [
+  "/",
+  "/docs/",
+  "/examples/",
+  "/download/",
+  ...DOCS.map((d) => `/docs/${d.slug}/`),
+];
+writeFileSync(
+  join(DIST, "sitemap.xml"),
+  `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((u) => `\t<url><loc>${SITE.url}${u}</loc></url>`).join("\n")}
+</urlset>\n`
+);
+
+console.log(`Built ${5 + DOCS.length} pages into dist/ (${DOCS.length} docs, sitemap, assets).`);
+
+/* Favicon helper — defined here to keep lib.mjs import surface small */
+function faviconSvg() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="36" fill="#0D1A22"/>
+  <g transform="translate(0,2)">
+    <circle cx="100" cy="100" r="76" stroke="#F2EDE0" stroke-width="10" fill="none"/>
+    <circle cx="100" cy="100" r="60" stroke="#F2EDE0" stroke-width="5" stroke-dasharray="1 11" stroke-linecap="round" fill="none"/>
+    <circle cx="100" cy="66" r="15" fill="#B5402D"/>
+    <path d="M100 80 L70 129 M100 80 L130 129" stroke="#F2EDE0" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="68" cy="134" r="11" stroke="#F2EDE0" stroke-width="8" fill="none"/>
+    <circle cx="132" cy="134" r="11" stroke="#F2EDE0" stroke-width="8" fill="none"/>
+  </g>
+</svg>`;
+}
