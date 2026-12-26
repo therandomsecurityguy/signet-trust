@@ -21,7 +21,7 @@ export const DOC_GROUPS = [
     docs: [
       ["quick-value-roadmap", "Quick value roadmap", "Where Signet pays off first, and the order to adopt it in."],
       ["governance-model", "Governance model", "Trust, publication, provenance, and certification: what is implemented and why."],
-      ["blessed-demo-path", "Blessed demo path", "The supported end-to-end demo story, from policy registration to verified publication."],
+      ["blessed-demo-path", "Demo walkthrough", "The supported end-to-end demo story, from policy registration to verified publication."],
       ["local-demo", "Local demo", "Run the whole registry locally: no Docker, no AWS, no Kubernetes."],
       ["adoption", "Adopting Signet", "Bringing a real deployment up: environments, storage, and rollout order."],
       ["local-development", "Local development", "Operator guide for building and working on the services themselves."],
@@ -220,10 +220,21 @@ function rewriteLinks(markdown, docFile) {
     });
 }
 
-/* Remove em dashes from rendered docs: they read as machine-generated.
-   Fence-aware so code blocks keep their bytes; comma replacements are
-   grammatical for the parenthetical/appositive usages in these docs. */
+/* Remove em dashes and "blessed" jargon from rendered docs: they read as
+   machine-generated / preachy. Fence-aware so code blocks keep their bytes;
+   comma replacements are grammatical for the parenthetical/appositive usages
+   in these docs. Filename references (blessed-demo-path.md) are preserved. */
 function stripEmDashes(markdown) {
+  markdown = markdown
+    .replace(/Blessed Demo Path/g, "Demo Walkthrough")
+    .replace(/blessed demo pack/gi, "demo pack")
+    .replace(/blessed demo path/gi, "demo walkthrough")
+    .replace(/blessed bootstrap/gi, "demo bootstrap")
+    .replace(/blessed first-user walkthrough/gi, "first-user walkthrough")
+    .replace(/blessed first-user demo path/gi, "first-user demo path")
+    .replace(/blessed demo manifest/gi, "demo manifest")
+    .replace(/blessed demo entities/gi, "demo entities");
+
   let inFence = false;
   return markdown
     .split("\n")

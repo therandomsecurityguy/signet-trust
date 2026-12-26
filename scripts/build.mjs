@@ -185,14 +185,14 @@ function quickstartSection() {
     <div class="section-head">
       <p class="kicker">Get started</p>
       <h2>A governed registry, running locally in minutes.</h2>
-      <p class="sub">The demo boots the management API, the AI-facing MCP gateway, and the web console against local SQLite, JSON-file graph, and filesystem CAS backends, then seeds a blessed demo pack: one agent and two published skills validated through W3C SHACL.</p>
+      <p class="sub">The demo boots the management API, the AI-facing MCP gateway, and the web console against local SQLite, JSON-file graph, and filesystem CAS backends, then seeds a demo pack: one agent and two published skills validated through W3C SHACL.</p>
     </div>
     ${term}
     <p class="plate-caption">
       <span class="plate-no">Plate I</span>
       <span>
         <a href="/docs/local-demo/">Full local demo walkthrough</a> ·
-        <a href="/docs/blessed-demo-path/">the blessed demo path</a> ·
+        <a href="/docs/blessed-demo-path/">the demo walkthrough</a> ·
         <a href="${GITHUB}/blob/main/DEMO.md">recorded demo story</a>
       </span>
     </p>
@@ -275,9 +275,9 @@ function examplesTeaserSection() {
   const rows = [
     {
       n: "01",
-      t: "Run the blessed demo",
+      t: "Run the full demo",
       d: "Boot the whole registry locally and seed a governed demo pack, no cloud account required.",
-      href: "/examples/#run-the-blessed-demo",
+      href: "/examples/#run-the-full-demo",
     },
     {
       n: "02",
@@ -360,9 +360,9 @@ function exampleBlock({ id, n, t, d, code, lang, more, moreHref }) {
 function buildExamples() {
   const blocks = [
     exampleBlock({
-      id: "run-the-blessed-demo",
+      id: "run-the-full-demo",
       n: "01",
-      t: "Run the blessed demo",
+      t: "Run the full demo",
       d: "Bring the entire registry up on your machine: management API, MCP gateway, and web console against local backends, then seed one agent and two published skills validated through W3C SHACL.",
       lang: "bash",
       code: `git clone https://github.com/therandomsecurityguy/signet
