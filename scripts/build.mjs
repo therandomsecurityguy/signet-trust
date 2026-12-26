@@ -134,16 +134,31 @@ function trustSection() {
 }
 
 function flowSection() {
-  const steps = ["discover", "inspect", "load", "trust", "use", "certify", "recertify"];
+  const steps = [
+    ["01", "discover"],
+    ["02", "inspect"],
+    ["03", "load"],
+    ["04", "trust"],
+    ["05", "use"],
+    ["06", "certify"],
+    ["07", "recertify"],
+  ];
   const line = steps
-    .map((s, i) => `<span class="step${s === "trust" ? " step-trust" : ""}">${s}</span>${i < steps.length - 1 ? '<span class="sep" aria-hidden="true">→</span>' : ""}`)
+    .map(
+      ([n, s]) =>
+        `<span class="step${s === "trust" ? " step-trust" : ""}"><span class="num">${n}</span><span class="label">${s}</span></span>`
+    )
     .join("");
   return `<section class="section-tight" style="padding-top:0">
   <div class="shell">
     <hr class="doc-rule">
-    <div class="lifecycle-line">${line}</div>
+    <div class="section-head" style="margin-bottom:34px">
+      <p class="kicker">The happy path</p>
+      <h2>One governed path from discovery to certification.</h2>
+    </div>
+    <div class="steps">${line}</div>
     <div class="lifecycle-note">
-      <span>Recertification expires, revalidates, and can be scheduled — so trust decays deliberately instead of silently.</span>
+      <span>Each step produces evidence the next one can check. Recertification expires, revalidates, and can be scheduled — so trust decays deliberately instead of silently.</span>
       <a href="/docs/governance-model/">The governance model</a>
     </div>
   </div>

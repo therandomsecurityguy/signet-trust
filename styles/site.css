@@ -299,7 +299,7 @@ img, svg { vertical-align: middle; }
 
 .cert h1 {
   font-family: var(--serif);
-  font-weight: 600;
+  font-weight: 300;
   font-size: clamp(2.6rem, 5.4vw, 4.2rem);
   line-height: 1.06;
   letter-spacing: -0.015em;
@@ -381,7 +381,7 @@ img, svg { vertical-align: middle; }
 }
 .section-head h2 {
   font-family: var(--serif);
-  font-weight: 600;
+  font-weight: 400;
   letter-spacing: -0.012em;
   line-height: 1.14;
   font-size: clamp(1.8rem, 3.4vw, 2.5rem);
@@ -427,7 +427,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 .ledger-title {
   font-family: var(--serif);
   font-size: 21px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.01em;
   line-height: 1.3;
   transition: color 0.12s;
@@ -460,24 +460,46 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 }
 
 /* ------------------------------------------------------------------ */
-/* Lifecycle — a single spec line                                      */
+/* Lifecycle — numbered steps                                          */
 /* ------------------------------------------------------------------ */
 
-.lifecycle-line {
-  font-family: var(--mono);
-  font-size: clamp(13px, 2.4vw, 19px);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  line-height: 2;
-  padding: 30px 0;
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  padding: 8px 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-  white-space: nowrap;
 }
-.lifecycle-line .step { color: var(--ink); }
-.lifecycle-line .step-trust { color: var(--wax); font-weight: 700; }
-.lifecycle-line .sep { color: var(--faint); padding: 0 0.55em; }
+
+.steps .step {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 22px 30px 20px;
+  border-left: 1px solid var(--line);
+}
+
+.steps .step:first-child { border-left: 0; padding-left: 0; }
+
+.steps .num {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  color: var(--faint);
+}
+
+.steps .label {
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 400;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.steps .step-trust .label { color: var(--wax); font-style: italic; }
+.steps .step-trust .num { color: var(--wax); }
 
 .lifecycle-note {
   display: flex;
@@ -489,6 +511,21 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
   color: var(--muted);
 }
 .lifecycle-note a { color: var(--wax-deep); }
+
+@media (max-width: 900px) {
+  .steps { flex-direction: column; }
+  .steps .step {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 16px;
+    padding: 10px 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .steps .step:first-child { border-top: 0; padding-top: 16px; }
+  .steps .step:last-child { padding-bottom: 16px; }
+  .steps .num { min-width: 26px; }
+}
 
 /* ------------------------------------------------------------------ */
 /* Terminal                                                            */
@@ -667,7 +704,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 
 .prose h1, .doc-title {
   font-family: var(--serif);
-  font-weight: 600;
+  font-weight: 400;
   letter-spacing: -0.015em;
   font-size: clamp(2rem, 4vw, 2.7rem);
   line-height: 1.12;
@@ -677,7 +714,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 
 .prose h2 {
   font-family: var(--serif);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.01em;
   font-size: 1.5rem;
   line-height: 1.28;
@@ -688,7 +725,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 
 .prose h3 {
   font-family: var(--serif);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 1.17rem;
   margin: 1.9em 0 0.55em;
 }
@@ -883,7 +920,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 }
 .docs-footer-nav a:hover { background: rgba(19, 32, 42, 0.035); }
 .docs-footer-nav .dir { font-family: var(--mono); font-size: 10.5px; color: var(--faint); letter-spacing: 0.2em; text-transform: uppercase; }
-.docs-footer-nav .label { font-family: var(--serif); font-weight: 600; font-size: 17px; margin-top: 3px; }
+.docs-footer-nav .label { font-family: var(--serif); font-weight: 500; font-size: 17px; margin-top: 3px; }
 .docs-footer-nav .next { text-align: right; border-left: 1px solid var(--line); }
 .docs-footer-nav .prev { padding-right: 20px; }
 
@@ -948,7 +985,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 .docs-hero { padding: 60px 0 14px; }
 .docs-hero h1 {
   font-family: var(--serif);
-  font-weight: 600;
+  font-weight: 400;
   letter-spacing: -0.015em;
   font-size: clamp(2.3rem, 4.8vw, 3.2rem);
   margin: 0 0 14px;
@@ -1006,7 +1043,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 .doc-list .t {
   font-family: var(--serif);
   font-size: 17.5px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
   transition: color 0.12s;
 }
@@ -1034,7 +1071,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 .examples-list { border-bottom: 1px solid var(--line); }
 .example-block h3 {
   font-family: var(--serif);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 22px;
   letter-spacing: -0.01em;
   margin: 0 0 10px;
@@ -1085,7 +1122,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 }
 .dl-main h3 {
   font-family: var(--serif);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 20px;
   margin: 0 0 6px;
 }
@@ -1178,6 +1215,7 @@ a.ledger-row:hover .ledger-num { color: var(--wax); }
 .notfound { padding: 110px 0 130px; text-align: center; }
 .notfound h1 {
   font-family: var(--serif);
+  font-weight: 300;
   font-size: clamp(4rem, 12vw, 7rem);
   margin: 0 0 10px;
   letter-spacing: -0.02em;
