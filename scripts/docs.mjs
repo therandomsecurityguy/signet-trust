@@ -20,7 +20,7 @@ export const DOC_GROUPS = [
     title: "Start here",
     docs: [
       ["quick-value-roadmap", "Quick value roadmap", "Where Signet pays off first, and the order to adopt it in."],
-      ["governance-model", "Governance model", "Trust, publication, provenance, and certification — what is implemented and why."],
+      ["governance-model", "Governance model", "Trust, publication, provenance, and certification: what is implemented and why."],
       ["blessed-demo-path", "Blessed demo path", "The supported end-to-end demo story, from policy registration to verified publication."],
       ["local-demo", "Local demo", "Run the whole registry locally: no Docker, no AWS, no Kubernetes."],
       ["adoption", "Adopting Signet", "Bringing a real deployment up: environments, storage, and rollout order."],
@@ -220,6 +220,29 @@ function rewriteLinks(markdown, docFile) {
     });
 }
 
+/* Remove em dashes from rendered docs: they read as machine-generated.
+   Fence-aware so code blocks keep their bytes; comma replacements are
+   grammatical for the parenthetical/appositive usages in these docs. */
+function stripEmDashes(markdown) {
+  let inFence = false;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line.replace(/(\s)—(\s)/g, "$1: $2");
+      return line
+        .replace(/\|(\s*)—(\s*)\|/g, "|$1n/a$2|") // empty-cell placeholder
+        .replace(/([A-Za-z0-9,)\]])—([A-Za-z0-9(])/g, "$1, $2") // unspaced pairs
+        .replace(/(\s)—(\s)/g, "$1, $2") // spaced appositives
+        .replace(/(\s)—\s*$/, "$1,") // dash at end of a wrapped line
+        .replace(/^(\s*)— /, "$1, "); // wrapped list-item continuations
+    })
+    .join("\n");
+}
+
 export function renderDoc(doc) {
   // The policy template library lives at policy-templates/README.md.
   const rel = doc.file === "policy-templates" ? "policy-templates/README.md" : `${doc.file}.md`;
@@ -227,7 +250,7 @@ export function renderDoc(doc) {
   if (!existsSync(abs)) {
     throw new Error(`Missing synced doc: ${abs} (run scripts/sync-docs.mjs)`);
   }
-  const raw = readFileSync(abs, "utf8");
+  const raw = stripEmDashes(readFileSync(abs, "utf8"));
   headingCounter = new Map();
   // Docs begin with "## Title"; drop it when it duplicates the page h1.
   const firstHeading = raw.match(/^##\s+(.+?)\s*\n/);

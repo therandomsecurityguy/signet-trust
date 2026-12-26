@@ -49,7 +49,7 @@ function heroSection() {
         <div class="cert-grid">
           <div>
             <h1>The <em>seal of approval</em> for agents and skills.</h1>
-            <p class="lede">Signet governs meaning, release state, and evidence. Every trusted publication of an agent or skill is cryptographically signed, transparency-logged, and replayable — loadable by humans and AI agents alike.</p>
+            <p class="lede">Signet governs meaning, release state, and evidence. Every trusted publication of an agent or skill is cryptographically signed, transparency-logged, and replayable. Loadable by humans and AI agents alike.</p>
             <div class="hero-ctas">
               <a class="btn btn-primary" href="/docs/local-demo/">Get started</a>
               <a class="btn btn-outline-dark" href="/download/">Download</a>
@@ -79,14 +79,14 @@ function trustSection() {
     {
       n: "02",
       t: "Layered validation, not a single approval",
-      d: "W3C SHACL graph-shape and policy validation, dual-ontology checks, advisory LLM analysis, and human review — each stage emits machine-readable evidence instead of a rubber stamp.",
+      d: "W3C SHACL graph-shape and policy validation, dual-ontology checks, advisory LLM analysis, and human review; each stage emits machine-readable evidence instead of a rubber stamp.",
       href: "/docs/governance-model/",
       l: "Governance model",
     },
     {
       n: "03",
       t: "Cryptographic trust",
-      d: "Publication envelopes canonicalized as JSON (RFC 8785) and RDF (RDFC-1.0), signed with detached operational and semantic signatures, verified against trusted keys — with native ML-DSA-65 post-quantum support.",
+      d: "Publication envelopes canonicalized as JSON (RFC 8785) and RDF (RDFC-1.0), signed with detached operational and semantic signatures, verified against trusted keys, with native ML-DSA-65 post-quantum support.",
       href: "/docs/supply-chain-model/",
       l: "Supply-chain model",
     },
@@ -100,7 +100,7 @@ function trustSection() {
     {
       n: "05",
       t: "Replayable provenance",
-      d: "PROV-O links every snapshot to the activities, agents, policies, ontologies, and evidence that produced it — exportable as canonical RDF with detached provenance signatures.",
+      d: "PROV-O links every snapshot to the activities, agents, policies, ontologies, and evidence that produced it, exportable as canonical RDF with detached provenance signatures.",
       href: "/docs/registry-model/",
       l: "Provenance in the model",
     },
@@ -158,7 +158,7 @@ function flowSection() {
     </div>
     <div class="steps">${line}</div>
     <div class="lifecycle-note">
-      <span>Each step produces evidence the next one can check. Recertification expires, revalidates, and can be scheduled — so trust decays deliberately instead of silently.</span>
+      <span>Each step produces evidence the next one can check. Recertification expires, revalidates, and can be scheduled, so trust decays deliberately instead of silently.</span>
       <a href="/docs/governance-model/">The governance model</a>
     </div>
   </div>
@@ -167,7 +167,7 @@ function flowSection() {
 
 function quickstartSection() {
   const term = terminal({
-    title: "Plate I — bring the registry up",
+    title: "Plate I · bring the registry up",
     lines: [
       "# requires Node.js 24+",
       "for d in service/api service/mcp service/webapp/knowledge-manager client/registry-cli; do",
@@ -185,7 +185,7 @@ function quickstartSection() {
     <div class="section-head">
       <p class="kicker">Get started</p>
       <h2>A governed registry, running locally in minutes.</h2>
-      <p class="sub">The demo boots the management API, the AI-facing MCP gateway, and the web console against local SQLite, JSON-file graph, and filesystem CAS backends — then seeds a blessed demo pack: one agent and two published skills validated through W3C SHACL.</p>
+      <p class="sub">The demo boots the management API, the AI-facing MCP gateway, and the web console against local SQLite, JSON-file graph, and filesystem CAS backends, then seeds a blessed demo pack: one agent and two published skills validated through W3C SHACL.</p>
     </div>
     ${term}
     <p class="plate-caption">
@@ -211,7 +211,7 @@ function demoSection() {
     <figure class="exhibit">
       <div class="exhibit-inner">
         <div class="exhibit-bar">
-          <span class="exhibit-url">signet knowledge-manager — localhost:3200</span>
+          <span class="exhibit-url">signet knowledge-manager · localhost:3200</span>
         </div>
         <img src="/docs-demo/signet-demo.gif" alt="Recorded Signet demo: policy registration, rejected draft, verified publication, and the web console" loading="lazy">
       </div>
@@ -235,18 +235,18 @@ function archSection() {
     <div class="arch">
       <div class="arch-row two">
         <a class="arch-box arch-link" href="/docs/api-reference/">
-          <div class="arch-name">service/api — management plane :3100</div>
+          <div class="arch-name">service/api · management plane :3100</div>
           <div class="arch-sub">Humans, webapps, and CI/CD</div>
         </a>
         <a class="arch-box arch-link" href="/docs/mcp-onboarding/">
-          <div class="arch-name">service/mcp — AI read plane :3000</div>
-          <div class="arch-sub">Agents, SDKs, CLI — read-only, no writes</div>
+          <div class="arch-name">service/mcp · AI read plane :3000</div>
+          <div class="arch-sub">Agents, SDKs, CLI: read-only, no writes</div>
         </a>
       </div>
       <div class="arch-connector">↓</div>
       <div class="arch-row">
         <div class="arch-box core">
-          <div class="arch-name">service/registry — canonical governance core</div>
+          <div class="arch-name">service/registry · canonical governance core</div>
           <div class="arch-sub">Lifecycle, policy gates, evidence, signatures, provenance</div>
         </div>
       </div>
@@ -276,13 +276,13 @@ function examplesTeaserSection() {
     {
       n: "01",
       t: "Run the blessed demo",
-      d: "Boot the whole registry locally and seed a governed demo pack — no cloud account required.",
+      d: "Boot the whole registry locally and seed a governed demo pack, no cloud account required.",
       href: "/examples/#run-the-blessed-demo",
     },
     {
       n: "02",
       t: "Verify a publication",
-      d: "Recompute canonical digests, check detached signatures, and require ML-DSA-65 coverage — client-side, exit non-zero on failure.",
+      d: "Recompute canonical digests, check detached signatures, and require ML-DSA-65 coverage, all client-side; exits non-zero on failure.",
       href: "/examples/#verify-before-you-trust",
     },
     {
@@ -312,7 +312,7 @@ function examplesTeaserSection() {
     <div class="section-head">
       <p class="kicker">Examples</p>
       <h2>Proof over promises.</h2>
-      <p class="sub">Every example is a command you can run against a real registry, ending in something checkable — a verdict, a proof, a digest, a non-zero exit code.</p>
+      <p class="sub">Every example is a command you can run against a real registry, ending in something checkable: a verdict, a proof, a digest, a non-zero exit code.</p>
     </div>
     <ul class="doc-list">${html}</ul>
     <p class="plate-caption" style="margin-top:20px">
@@ -334,7 +334,7 @@ function buildHome() {
     examplesTeaserSection();
   return withScript(
     pageShell({
-      title: "Signet — the seal of approval for agents and skills",
+      title: "Signet: the seal of approval for agents and skills",
       description: SITE.description,
       path: "/",
       active: "",
@@ -405,7 +405,7 @@ registry-operator verify artifact --sha256 <hex>`,
       id: "policy-gates",
       n: "03",
       t: "Gate publications with SHACL policy",
-      d: "Policy packages are authored as W3C SHACL Turtle and registered as publish/certify gates. The recommended pqc-required template blocks certification unless a verified ML-DSA-65 (FIPS 204) detached signature from a trusted key is attached — keyless Fulcio signatures don't satisfy it.",
+      d: "Policy packages are authored as W3C SHACL Turtle and registered as publish/certify gates. The recommended pqc-required template blocks certification unless a verified ML-DSA-65 (FIPS 204) detached signature from a trusted key is attached; keyless Fulcio signatures don't satisfy it.",
       lang: "turtle",
       code: `# register the post-quantum gate (docs/policy-templates/pqc-required.ttl)
 POST /v1/policy-packages
@@ -440,7 +440,7 @@ npm run dev -- seed transparency-sample --api-token "<api-token>" \\
       id: "offline-tuf",
       n: "05",
       t: "Offline TUF-style root verification",
-      d: "Opt-in root/targets metadata with threshold roles — PQC-required thresholds by default — can be verified fully offline against a pinned root, with snapshot/timestamp chains, mirrors, and bounded delegations.",
+      d: "Opt-in root/targets metadata with threshold roles (PQC-required thresholds by default) can be verified fully offline against a pinned root, with snapshot/timestamp chains, mirrors, and bounded delegations.",
       lang: "bash",
       code: `registry-operator verify tuf-root --root root.json --sha256 <root-hex>
 
@@ -455,7 +455,7 @@ registry-operator verify tuf-snapshot --root root.json --root-sha256 <hex> \\
       id: "agent-mcp",
       n: "06",
       t: "Onboard an agent through MCP",
-      d: "The MCP gateway is a thin, read-only adapter exposing registry.* tools and native resources. Agents discover skills, inspect evidence, and load verified artifacts — the demo even emits a ready-made Cursor config.",
+      d: "The MCP gateway is a thin, read-only adapter exposing registry.* tools and native resources. Agents discover skills, inspect evidence, and load verified artifacts; the demo even emits a ready-made Cursor config.",
       lang: "bash",
       code: `# the local demo writes a Cursor MCP config block and scripted prompts
 scripts/demo-local.sh demo
@@ -474,7 +474,7 @@ http://localhost:3000
   <div class="shell">
     ${kicker("Examples")}
     <h1>Proof over promises.</h1>
-    <p class="sub">Each walkthrough ends in something checkable — a verdict, a proof, a digest, a non-zero exit code. Run them against a local registry first, then against yours.</p>
+    <p class="sub">Each walkthrough ends in something checkable: a verdict, a proof, a digest, a non-zero exit code. Run them against a local registry first, then against yours.</p>
   </div>
 </section>
 <section class="doc-index">
@@ -485,7 +485,7 @@ http://localhost:3000
 
   return withScript(
     pageShell({
-      title: "Examples — Signet",
+      title: "Examples · Signet",
       description:
         "Hands-on Signet examples: run the demo, verify publications, gate with SHACL policy, replay transparency proofs, verify TUF metadata offline, and onboard agents via MCP.",
       path: "/examples/",
@@ -504,7 +504,7 @@ function buildDownload() {
   <div class="shell">
     ${kicker("Download")}
     <h1>Get Signet.</h1>
-    <p class="sub">Release-tagged, immutable, digest-pinned artifacts only — container images signed keyless with cosign, build-provenance attestations, and SPDX SBOMs. Verify before you pin.</p>
+    <p class="sub">Release-tagged, immutable, digest-pinned artifacts only: container images signed keyless with cosign, build-provenance attestations, and SPDX SBOMs. Verify before you pin.</p>
   </div>
 </section>
 
@@ -574,11 +574,11 @@ function buildDownload() {
   <div class="shell">
     <div class="section-head">
       <p class="kicker">Verify the release</p>
-      <h2>Trust, but verify — starting with us.</h2>
+      <h2>Trust, but verify. Starting with us.</h2>
       <p class="sub">Every release is signed keyless (cosign) with build-provenance attestations and SPDX SBOMs. Verify signatures before pinning or applying a release.</p>
     </div>
     ${terminal({
-      title: "Plate II — verify a release",
+      title: "Plate II · verify a release",
       lines: [
         "# from the signet repository",
         "scripts/verify-release-signatures.sh <tag>",
@@ -600,7 +600,7 @@ function buildDownload() {
 
   return withScript(
     pageShell({
-      title: "Download — Signet",
+      title: "Download · Signet",
       description:
         "Download and verify Signet: GitHub releases, digest-pinned GHCR container images, the Helm chart, and typed client SDKs.",
       path: "/download/",
@@ -640,7 +640,7 @@ function buildDocsIndex() {
     ${kicker("Documentation")}
     <h1>Everything Signet does, written down.</h1>
     <p class="sub">Signet is a graph-first semantic governance registry for agents and skills. Start with the roadmap and the governance model, run the local demo, then go deep on policy, transparency, and supply-chain trust.</p>
-    <input class="doc-search" id="doc-search" type="search" placeholder="Filter the register — try “shacl”, “tuf”, “mcp”…" aria-label="Filter documentation">
+    <input class="doc-search" id="doc-search" type="search" placeholder="Filter the register: try “shacl”, “tuf”, “mcp”…" aria-label="Filter documentation">
   </div>
 </section>
 <section class="doc-index">
@@ -652,7 +652,7 @@ ${docSearchScript()}`;
 
   return withScript(
     pageShell({
-      title: "Documentation — Signet",
+      title: "Documentation · Signet",
       description:
         "Signet documentation: governance model, registry model, API reference, MCP onboarding, transparency log, TUF metadata, policy templates, and runbooks.",
       path: "/docs/",
@@ -746,7 +746,7 @@ function buildDocPage(doc, index) {
 
   return withScript(
     pageShell({
-      title: `${doc.title} — Signet Docs`,
+      title: `${doc.title} · Signet Docs`,
       description: doc.blurb,
       path: `/docs/${doc.slug}/`,
       active: "/docs/",
@@ -771,7 +771,7 @@ function build404() {
 </section>`;
   return withScript(
     pageShell({
-      title: "Page not found — Signet",
+      title: "Page not found · Signet",
       description: "This page could not be found.",
       path: "/404.html",
       content,
@@ -901,7 +901,7 @@ ${urls.map((u) => `\t<url><loc>${SITE.url}${u}</loc></url>`).join("\n")}
 
 console.log(`Built ${5 + DOCS.length} pages into dist/ (${DOCS.length} docs, sitemap, assets).`);
 
-/* Favicon helper — defined here to keep lib.mjs import surface small */
+/* Favicon helper (defined here to keep the lib.mjs import surface small) */
 function faviconSvg() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
   <rect width="200" height="200" rx="36" fill="#0D1A22"/>

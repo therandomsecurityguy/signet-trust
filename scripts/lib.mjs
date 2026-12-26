@@ -107,7 +107,7 @@ export function footer() {
     </div>
   </div>
   <div class="shell footer-bottom">
-    <span>© ${year} Signet — built by <a href="https://github.com/therandomsecurityguy" rel="noopener">Derek C.</a> and <a href="https://github.com/pabshazon" rel="noopener">Pablo Ferrari</a>.</span>
+    <span>© ${year} Signet. Built by <a href="https://github.com/therandomsecurityguy" rel="noopener">Derek C.</a> and <a href="https://github.com/pabshazon" rel="noopener">Pablo Ferrari</a>.</span>
     <span class="footer-seal" aria-hidden="true">${sealMark({ size: 22, class: "brand-mark" })}</span>
   </div>
 </footer>`;
