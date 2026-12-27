@@ -373,8 +373,8 @@ Current responsibilities:
   `/gc-jobs`, `/gc-jobs/{jobId}`, and `/gc-jobs/{jobId}/executions`: lists
   manifests/roots/GC jobs with inspect links plus exact manifest detail (blobs
   and including commits), GC job detail (linked retention roots and plan-only
-  execution state), and the selected GC job's lifecycle-independent execution
-  history panel; optional
+  execution state), and the selected GC job's version-sorted execution history
+  panel; optional
   `valid_at`/`transaction_as_of` (ISO-like ≤100) and
   `root_id`/`manifest_id`/`gc_job_id` (≤500) validated locally with 400 and no
   API call on invalid input; renders root reachability analysis and GC plan

@@ -2080,20 +2080,32 @@ from the job via `sg:hasGcExecution`) recording `job_id`/`job_urn`,
 `execution_version`, `operation` (`execute`/`replan`), `execution_mode:
 "plan_only"`, `author`, `recorded_at`, aggregate counts, and sorted
 `root_summaries` (`retention_root_urn`, `candidate_blob_count`,
-`protected_blob_count`, `blocker_count`). `POST .../execute` creates v1 with
-exact-property CAS on the job completion transition and stays idempotent on
-re-execution. `POST /v1/time-aware/gc-jobs/{jobId}/replan` (authenticated
-`time-aware:write`, audited) accepts `{ author, expected_version }` for a
-completed job, recomputes the plan-only snapshot, appends the next execution
-version, validates the existing execution chain, and replays the exact same
-transition idempotently (`changed: false`); stale/conflicting/planned or
-corrupted-chain transitions fail 409 `GC_JOB_REPLAN_CONFLICT`, invalid payloads
-fail 400, missing jobs fail 404 `GC_JOB_NOT_FOUND`. Response: `{ gc_job,
-execution_version, changed, execution_entry }`. `GET
-/v1/time-aware/gc-jobs/{jobId}/executions` is anonymous/read-only and returns
-`{ gc_job, execution_version, executions }` sorted by execution version
-ascending (missing job 404 `GC_JOB_NOT_FOUND`). Nothing is physically deleted
-or reclaimed by these routes.
+`protected_blob_count`, `blocker_count`). The GC job URN also uses an encoded
+job-id segment (`urn:sg:gc-job:<encoded-job-id>`), with legacy raw `urn:sg:gc-job:<job-id>` lookups accepted for pre-existing jobs; execution versions are bounded to `10000`. `POST .../execute` commits
+v1 with exact-property CAS on the job completion transition, storing a frozen
+pending execution snapshot on the job before materializing the immutable node
+and `sg:hasGcExecution` edge (replacing any uncommitted orphan allocation) and
+clearing the pending snapshot; a failed node materialization remains
+recoverable by re-execution/replanning, and re-execution validates and stays
+idempotent on completed jobs. `POST /v1/time-aware/gc-jobs/{jobId}/replan`
+(authenticated `time-aware:write`, audited) accepts strict `{ author,
+expected_version }` (unknown fields rejected) for a completed job, recomputes
+the plan-only snapshot, appends the next execution version, validates the
+existing canonical execution chain (shape, counts, `root_summaries`,
+operation/version rules including v2+ = `replan`) plus job latest execution
+state, and replays the exact same transition idempotently (`changed: false`);
+stale/conflicting/planned or corrupted-chain transitions fail 409
+`GC_JOB_REPLAN_CONFLICT`, invalid payloads fail 400, missing jobs fail 404
+`GC_JOB_NOT_FOUND`. Response: `{ gc_job, execution_version, changed,
+execution_entry }`, with `gc_job` reflecting the committed transition snapshot.
+`GET /v1/time-aware/gc-jobs/{jobId}/executions` is anonymous/read-only and
+returns `{ gc_job, execution_version, executions }` sorted by execution version
+ascending by validating the canonical committed chain `1..execution_version`
+(independent of edge links and with a pending committed snapshot served
+authoritatively instead of stale orphans); corrupted job identity/latest state
+or missing/invalid execution snapshots fail closed with 409
+`GC_JOB_EXECUTION_CONFLICT` (missing job 404 `GC_JOB_NOT_FOUND`). Nothing is
+physically deleted or reclaimed by these routes.
 
 The time-aware read GETs listed above (`/commits`, `/refs`,
 `/refs/{refName}/history`, `/tags`, `/workspaces`, `/workspaces/{workspaceId}`,
