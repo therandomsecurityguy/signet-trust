@@ -75,26 +75,33 @@ All tools are read-only. The canonical list is the source of truth
   `root_urn` (optional `depth` 1..5, default 3): deterministic sorted nodes
   (`id`, `urn`, `entity_type`, `label`, `properties`) and outbound edges (`id`,
   `from_urn`, `to_urn`, `predicate`, `label`); operator-only webhook
-  configuration/delivery and usage-feedback entities and relation edges are
-  excluded; missing or operator-only roots return `GRAPH_ROOT_NOT_FOUND`; no
-  writes
+  configuration/delivery, usage-feedback, and TUF client-state custody entities
+  and relation edges are excluded; missing or operator-only roots return
+  `GRAPH_ROOT_NOT_FOUND`; no writes
 - `registry.list_commits` — read-only time-aware commit summaries with optional
   ISO-like `valid_at` and `transaction_as_of` temporal filters; no writes
 - `registry.get_commit` — read-only commit detail for `commit_id` (optional
   temporal filters): parent/child commits, manifests, blobs, refs, tags, and
   workspaces; missing commits return `COMMIT_NOT_FOUND`; no writes
 - `registry.list_refs` / `registry.get_ref` — read-only ref summaries (optional
-  `commit_urn` and temporal filters) and ref detail for `ref_name` with target
-  commit and parents; missing refs return `REF_NOT_FOUND`; no writes
+  `commit_urn` and temporal filters over pointer metadata and target commit
+  visibility) and ref detail for `ref_name` (optional temporal filters) with
+  target commit and parents; missing refs return `REF_NOT_FOUND`; no writes
 - `registry.list_tags` / `registry.get_tag` — read-only tag summaries (optional
-  `commit_urn` and temporal filters) and tag detail for `tag_name` with target
-  commit and parents; missing tags return `TAG_NOT_FOUND`; no writes
+  `commit_urn` and temporal filters over pointer metadata and target commit
+  visibility) and tag detail for `tag_name` (optional temporal filters) with
+  target commit and parents; missing tags return `TAG_NOT_FOUND`; no writes
 - `registry.list_workspaces` / `registry.get_workspace` — read-only workspace
-  summaries (optional `base_commit_urn` and temporal filters) and workspace
-  detail for `workspace_id` with base commit and parents; missing workspaces
+  summaries (optional `base_commit_urn` and temporal filters over pointer
+  metadata and base commit visibility) and workspace detail for `workspace_id`
+  (optional temporal filters) with base commit and parents; missing workspaces
   return `WORKSPACE_NOT_FOUND`; no writes
 - `registry.list_artifact_manifests` — read-only list of time-aware artifact
   manifest summaries; no writes
+- `registry.get_artifact_manifest` — read-only artifact manifest detail for
+  `manifest_id`: manifest summary, contained blobs, and commits including the
+  manifest (sorted by URN); missing manifests return
+  `ARTIFACT_MANIFEST_NOT_FOUND`; no writes
 - `registry.list_retention_roots` — read-only list of time-aware retention-root
   summaries; no writes
 - `registry.analyze_retention_root` — read-only retention-root reachability
@@ -107,12 +114,16 @@ All tools are read-only. The canonical list is the source of truth
   `RETENTION_ROOT_NOT_FOUND`; preview only, no job execution or writes
 - `registry.list_gc_jobs` — read-only list of durable GC job summaries
   (including plan-only execution state); no writes, job creation, or execution
+- `registry.get_gc_job` — read-only GC job detail for `job_id`: job summary
+  (status/plan-only execution evidence) plus linked retention-root summaries;
+  missing jobs return `GC_JOB_NOT_FOUND`; no writes, job creation, or execution
 
 Time-aware tools mirror the API `TIME_AWARE_*` graph/CAS configuration
 (`TIME_AWARE_GRAPH_BACKEND`, `TIME_AWARE_GRAPH_STATE_FILE`,
 `TIME_AWARE_SPARQL_*`, `TIME_AWARE_OBJECTS_DIR`); point MCP at the same
 time-aware state as the API (shared state file/SPARQL) or reads will see an
-empty store. Creation, draft-workspace, and GC-execution routes remain
+empty store. Creation, draft-workspace (whose optional body fields include
+`transaction_time`/`valid_from`/`valid_to`), and GC-execution routes remain
 API-only.
 
 - `registry.verify_publication` — verify a published version before use (envelope
@@ -296,7 +307,9 @@ API-only.
   (`skill`/`agent`/`all`), `limit` (1..200), and `offset` pagination; no writes
   and no automatic recertification
 - `registry.list_revalidation_jobs` — read-only list of durable scheduled
-  revalidation jobs (URN plus recorded properties); no writes or job execution
+  revalidation jobs (URN plus recorded properties, including `scope: "ontology_impact"`
+  jobs with their `ontology_kind`/`base_ontology_version` and current-ontology
+  evidence); no writes or job execution
 - `registry.get_revalidation_job` — read-only inspection of one revalidation
   job by exact `job_id`; missing jobs return `REVALIDATION_JOB_NOT_FOUND`; no
   writes or job execution
@@ -320,6 +333,11 @@ API-only.
   resolution with `targets_role`, publication binding, artifact digests);
   returns `valid`/`reason` unchanged, including
   `TUF_REPOSITORY_NOT_BOOTSTRAPPED` when unbootstrapped
+
+TUF writes and authenticated per-principal TUF client-state custody are not
+exposed through MCP; custody is available only through the authenticated
+management API, TS/Python SDK clients, and operator CLI
+(`/v1/tuf-client-state/{repositoryId}`).
 
 The ontology governance tools are advisory metadata reads: they never write,
 validate, certify, recertify, or change gates, record no usage signals, and are

@@ -214,7 +214,7 @@ WHERE {
 ORDER BY STR(?artifact)
 ```
 
-## 12. Show only the blessed demo entities
+## 12. Show only the recommended demo entities
 
 ```sparql
 PREFIX sgmeta: <urn:sg:meta:>

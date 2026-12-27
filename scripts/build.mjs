@@ -192,7 +192,7 @@ function quickstartSection() {
       <span class="plate-no">Plate I</span>
       <span>
         <a href="/docs/local-demo/">Full local demo walkthrough</a> ·
-        <a href="/docs/blessed-demo-path/">the demo walkthrough</a> ·
+        <a href="/docs/recommended-demo-path/">the demo walkthrough</a> ·
         <a href="${GITHUB}/blob/main/DEMO.md">recorded demo story</a>
       </span>
     </p>
@@ -205,20 +205,20 @@ function demoSection() {
   <div class="shell">
     <div class="section-head">
       <p class="kicker">See it run</p>
-      <h2>Policy registration, a rejected draft, a verified publication.</h2>
-      <p class="sub">The recorded walkthrough covers the whole loop: register a SHACL policy, watch a draft get rejected, publish with verified signatures, and inspect everything in the web console.</p>
+      <h2>From SHACL policy to ontology-impact revalidation.</h2>
+      <p class="sub">The 92-second recorded walkthrough drives the operator shell through policy registration, a rejected draft, the machine-readable SHACL report, an operator-current ontology declaration that auto-creates a planned revalidation job, its bounded drain against a drifted certified skill, and <code>registry-operator verify publication</code>. Then it tours the web console: dashboard, skills, graph, agents, ontology governance, revalidation job detail, packages, transparency, governance log, verified artifact bytes, and Swagger.</p>
     </div>
     <figure class="exhibit">
       <div class="exhibit-inner">
         <div class="exhibit-bar">
           <span class="exhibit-url">signet knowledge-manager · localhost:3200</span>
         </div>
-        <img src="/docs-demo/signet-demo.gif" alt="Recorded Signet demo: policy registration, rejected draft, verified publication, and the web console" loading="lazy">
+        <img src="/docs-demo/signet-demo.gif" alt="Recorded Signet demo: SHACL policy registration, rejected draft, ontology-current auto job drain, verified publication, and the web console" loading="lazy">
       </div>
     </figure>
     <p class="plate-caption">
       <span class="plate-no">Exhibit A</span>
-      <span>Full video: <a href="${GITHUB}/blob/main/docs/demo/signet-demo.mp4">signet-demo.mp4</a> · <a href="/docs/blessed-demo-path/">run it yourself</a></span>
+      <span>Full video: <a href="${GITHUB}/blob/main/docs/demo/signet-demo.mp4">signet-demo.mp4</a> · <a href="${GITHUB}/blob/main/docs/demo/README.md">chapters + regeneration</a> · <a href="/docs/recommended-demo-path/">run it yourself</a></span>
     </p>
   </div>
 </section>`;
@@ -296,6 +296,12 @@ function examplesTeaserSection() {
       t: "Gate publications with SHACL policy",
       d: "Register a post-quantum gate that blocks certification without a verified ML-DSA-65 signature.",
       href: "/examples/#policy-gates",
+    },
+    {
+      n: "05",
+      t: "Declare ontology currency and revalidate impact",
+      d: "Inspect current declarations, drift, and impact, then drain auto-created ontology-impact revalidation jobs.",
+      href: "/examples/#ontology-governance-revalidation",
     },
   ];
   const html = rows
@@ -420,8 +426,35 @@ POST /v1/policy-packages
       moreHref: "/docs/policy-templates/",
     }),
     exampleBlock({
-      id: "transparency-proofs",
+      id: "ontology-governance-revalidation",
       n: "04",
+      t: "Ontology currency and automatic impact revalidation",
+      d: "Accepted current-head ontology declarations create or confirm a deterministic planned non-destructive ontology-impact revalidation job for that kind. The bounded drain executes only current-head automatic revalidate jobs, skips stale/cleared/recertify/concurrent-conflict jobs, fails closed on invalid current posture, and requires full configured namespace span under namespace enforcement.",
+      lang: "bash",
+      code: `# declare the operator-current ontology (replaces <previous-sha-or-null>)
+POST /v1/ontology-current
+{
+  "declaration_id": "skill-area-v2-current",
+  "ontology_kind": "skill_area",
+  "expected_current_declaration_sha256": "<previous-sha-or-null>",
+  "rationale": "Advance the operator-current skill-area ontology",
+  "action": "declare",
+  "ontology_version": "<ontology-version>"
+}
+# response includes auto_revalidation_job (planned, mode=revalidate)
+
+# drain bounded current-head automatic jobs (revalidation:write)
+POST /v1/revalidation-jobs/drain-planned-ontology-impact
+{ "author": "on-call", "limit": 25 }
+# -> completed_count / failed_count / skipped_count + per-job outcomes
+
+# human read surfaces: /ontology-governance and /revalidation in the webapp`,
+      more: "API reference: ontology current and revalidation",
+      moreHref: "/docs/api-reference/",
+    }),
+    exampleBlock({
+      id: "transparency-proofs",
+      n: "05",
       t: "Transparency proofs",
       d: "Every lifecycle operation emits a canonical event into an append-only Merkle log, anchored to a Tessera-backed transparency log. The committed sample graph models two witnesses, gossip, and a conflicting checkpoint observation.",
       lang: "bash",
@@ -438,7 +471,7 @@ npm run dev -- seed transparency-sample --api-token "<api-token>" \\
     }),
     exampleBlock({
       id: "offline-tuf",
-      n: "05",
+      n: "06",
       t: "Offline TUF-style root verification",
       d: "Opt-in root/targets metadata with threshold roles (PQC-required thresholds by default) can be verified fully offline against a pinned root, with snapshot/timestamp chains, mirrors, and bounded delegations.",
       lang: "bash",
@@ -453,7 +486,7 @@ registry-operator verify tuf-snapshot --root root.json --root-sha256 <hex> \\
     }),
     exampleBlock({
       id: "agent-mcp",
-      n: "06",
+      n: "07",
       t: "Onboard an agent through MCP",
       d: "The MCP gateway is a thin, read-only adapter exposing registry.* tools and native resources. Agents discover skills, inspect evidence, and load verified artifacts; the demo even emits a ready-made Cursor config.",
       lang: "bash",
@@ -487,7 +520,7 @@ http://localhost:3000
     pageShell({
       title: "Examples · Signet",
       description:
-        "Hands-on Signet examples: run the demo, verify publications, gate with SHACL policy, replay transparency proofs, verify TUF metadata offline, and onboard agents via MCP.",
+        "Hands-on Signet examples: run the demo, verify publications, gate with SHACL policy, declare ontology currency and drain impact jobs, replay transparency proofs, verify TUF metadata offline, and onboard agents via MCP.",
       path: "/examples/",
       active: "/examples/",
       content,

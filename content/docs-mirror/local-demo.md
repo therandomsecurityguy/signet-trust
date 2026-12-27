@@ -22,7 +22,7 @@ scripts/demo-local.sh demo
 ```
 
 `demo` resets local state, starts api (:3100), mcp (:3000), and the webapp
-(:3200), then seeds the blessed demo pack with `registry-operator`:
+(:3200), then seeds the recommended demo pack with `registry-operator`:
 
 - 1 agent: `cursor:registry-agent`
 - 2 skills: `skill:registry-mcp`, `skill:tame-llama` (published, with
@@ -82,9 +82,13 @@ demo, drives a draft through rejection and certification, and inspects the
 machine-readable validation reports. Every step below is copy-paste
 runnable against `scripts/demo-local.sh demo` state.
 
-A recorded run of this walkthrough — combined with the browser console —
-is committed at [`demo/signet-demo.mp4`](demo/signet-demo.mp4) (preview GIF
-at [`demo/signet-demo.gif`](demo/signet-demo.gif)); regenerate it with
+A recorded run of this walkthrough and the current read surfaces — terminal
+policy/validation + ontology-current auto-job drain + verify, then the browser
+dashboard, skills, graph, agents, ontology governance, revalidation job,
+packages, transparency, governance log, verified artifact bytes, and API docs —
+is committed at [`demo/signet-demo.mp4`](demo/signet-demo.mp4) (preview GIF at
+[`demo/signet-demo.gif`](demo/signet-demo.gif), 92 seconds). See
+[`demo/README.md`](demo/README.md) for the chapter list; regenerate it with
 `service/webapp/knowledge-manager/scripts/demo-video.ts`.
 
 ```bash

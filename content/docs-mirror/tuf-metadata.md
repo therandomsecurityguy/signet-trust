@@ -58,8 +58,9 @@ readable, and reissuing binds it to the current root.
   (timestamp, snapshot, targets, and snapshot-bound delegated roles), can
   fetch verified target content resolved from that bundle for a pinned root
   (including bounded multi-target sets), can persist/restore bounded local
-  client state from a verified bundle, re-authenticate persisted local state
-  offline against a pinned root, and convert it into previous-metadata
+  client state from a verified bundle, store/retrieve/clear owner-scoped client
+  state through authenticated API/SDK/CLI custody, re-authenticate persisted local
+  state offline against a pinned root, and convert it into previous-metadata
   progression inputs, can persist/restore bounded target install inventory from
   verified multi-target batch results, can verify caller-supplied installed
   target bytes against that inventory, can prune explicitly selected recorded
@@ -74,8 +75,9 @@ readable, and reissuing binds it to the current root.
   refresh the
   client across root rotation (root update → reissued mirrors verification →
   metadata sync → new client state, with automatic next-version mirrors fetch
-  or caller-supplied updated mirrors); they do not implement remote
-  authenticated client state custody or a full updater.
+  or caller-supplied updated mirrors); they do not implement a full updater.
+  Authenticated owner-scoped client-state custody is provided separately by
+  the management API, SDKs, and operator CLI (described below).
 - Optional TUF `consistent_snapshot` boolean in root metadata (absent/false by
   default). Once enabled, a later root rotation cannot disable it
   (`TUF_CONSISTENT_SNAPSHOT_DOWNGRADE`). Consistent repositories expose a
@@ -152,8 +154,9 @@ readable, and reissuing binds it to the current root.
   before relying on the default policy (or explicitly opt out while migrating).
   This policy does not change publication `require_pqc_signature` gates or make
   transparency/witness/Fulcio/Rekor/TLS/OIDC surfaces post-quantum.
-- Out-of-band root bootstrap pinned to the exact request bytes; TUF writes are
-  streamed under the 1 MiB body cap before JSON parsing, then fatal-decoded as
+- Out-of-band root bootstrap pinned to the exact request bytes; TUF
+  repository-metadata writes are streamed under the 1 MiB body cap before JSON
+  parsing, then fatal-decoded as
   UTF-8 in the core (BOMs are rejected, not stripped).
 - Monotonic root/targets/delegated-targets/snapshot/timestamp/mirrors versions,
   expiry checks, root dual-threshold rotation, and immutable accepted-version
@@ -179,7 +182,8 @@ readable, and reissuing binds it to the current root.
   `registry.get_tuf_metadata`, `registry.get_tuf_target_content`,
   `registry.verify_tuf_target`) over the same canonical core; metadata reads
   accept `root`, `targets`, `snapshot`, `timestamp`, `mirrors`, or delegated
-  targets via `role: "targets"` plus `role_name`; no TUF writes via MCP.
+  targets via `role: "targets"` plus `role_name`; no TUF repository-metadata
+  writes or client-state custody via MCP.
 - Read-only SDK inspection reads in TypeScript (`getTufStatus`,
   `getTufMetadata`/`fetchTufMetadata`, `fetchTufTargetContent`,
   `verifyTufTarget`) and Python (`get_tuf_status`,
@@ -385,10 +389,11 @@ readable, and reissuing binds it to the current root.
   and reports `root_output`, `mirrors_output`, `output_dir`, and
   `state_file` when requested. `--mirrors-output` supplies the verified
   mirrors document needed by the next CLI operation after rotation (state still
-  excludes mirrors metadata). Client refresh does not write target content or
-  install inventory, does not provide remote state custody (its returned state
-  can be re-authenticated offline against the pinned root), and does not
-  schedule timestamps.
+  excludes mirrors metadata). SDK client refresh does not itself write target
+  content, install inventory, or remote client-state custody (its returned
+  state can be re-authenticated offline against the pinned root and stored
+  separately via the custody API/SDK/CLI; CLI `tuf refresh --remote-state`
+  stores it after local outputs commit), and does not schedule timestamps.
 
 - Bounded local client state persistence in TypeScript
   (`createTufClientState`, `serializeTufClientState`, `parseTufClientState`,
@@ -437,6 +442,59 @@ readable, and reissuing binds it to the current root.
   with structured `write_error` logging and do not leave new outputs committed.
   State does not include mirrors metadata, target install inventory (kept
   separately in install state), or root rotation state.
+- Authenticated client-state custody (`GET | PUT | DELETE
+  /v1/tuf-client-state/{repositoryId}` plus SDK
+  `getTufClientState`/`putTufClientState`/`deleteTufClientState` and Python
+  `get_tuf_client_state`/`put_tuf_client_state`/`delete_tuf_client_state`):
+  owner-scoped by a SHA-256 reference of the authenticated principal
+  (`principal.type:principal.id`; API-key rotation preserves the key id, and a
+  revoked key can no longer resolve), isolated per repository ID. Reads require
+  an authenticated principal (unlike anonymous TUF metadata reads); PUT and
+  DELETE require the `tuf:write` API-key scope and are audited. PUT validates
+  the minimal v1 state envelope (`state_version: 1`, matching `repository_id`,
+  64-hex `root_sha256`, positive `root_version`, boolean
+  `consistent_snapshot`, object `targets`, and optional object
+  `timestamp`/`snapshot`/`delegated`), canonicalizes the state as RFC 8785 JCS
+  JSON under a 1 MiB cap (`TUF_CLIENT_STATE_TOO_LARGE`; the raw PUT request
+  body is separately bounded at 2 MiB before JSON parsing, with an audited
+  413 denial), stores the immutable snapshot in CAS, and advances a revisioned
+  `TUF_CLIENT_STATE` graph pointer. Creation starts at revision 1; a PUT with
+  `expected_revision` when no record exists fails 404
+  `TUF_CLIENT_STATE_NOT_FOUND`; replacing a live record requires
+  `expected_revision`, and mismatch/concurrent writers fail with
+  `TUF_CLIENT_STATE_CONFLICT` (`WHERE revision` CAS). DELETE requires
+  `expected_revision` and writes a cleared tombstone revision (subsequent GET
+  returns 404 `TUF_CLIENT_STATE_NOT_FOUND`); a later PUT recreates at the next
+  revision, either without `expected_revision` or with the tombstone revision,
+  while concurrent recreate writers still serialize through the same revision
+  CAS. CAS snapshots remain immutable and are not deleted. Disabled TUF or an
+  unbootstrapped repository fails closed with
+  `TUF_DISABLED`/`TUF_REPOSITORY_NOT_BOOTSTRAPPED`. Custody responses carry
+  `Cache-Control: no-store`.
+  Custody validates only the minimal v1 state envelope (unknown fields are
+  preserved) and does not run the full client-state schema/binding checks or
+  cryptographically authenticate the state; callers should re-authenticate the
+  retrieved document offline with `verifyTufClientState`/
+  `verify_tuf_client_state` against a pinned root. Snapshots live in the shared
+  content-addressed artifact store (immutable, retrievable by digest through the
+  artifact API), so custody is not a secret store; do not place secrets in TUF
+  client state. Custody pointers (`TUF_CLIENT_STATE`) are excluded from public
+  graph subgraph projections. The custody endpoints are not exposed through MCP
+  or the webapp; the operator CLI exposes `tuf client-state get|put|clear`
+  (authenticated `--api-token`) and `--remote-state` on `tuf sync-metadata`,
+  `tuf fetch-target`, `tuf fetch-targets`, and `tuf refresh`. CLI remote-state
+  reads occur before mirror network (only a `404` carrying
+  `TUF_CLIENT_STATE_NOT_FOUND` means no previous state; other 404/API failures
+  fail before mirror network), verify
+  record digest/length, strict client-state schema, repository/root context,
+  and feed previous inputs; after local outputs commit, the CLI PUTs the new
+  state with the prior record's `expected_revision` (omitted when absent).
+  Remote write conflicts/failures exit non-zero after local outputs remain
+  committed (local files and remote custody are not one transaction); remote
+  read/validation failures write nothing. `tuf client-state get --output`
+  writes a validated local state file for `--state`/`verify tuf-client-state`;
+  summaries omit state bytes and API tokens. As with local `--state`, remote
+  state parsing is structural, not full cryptographic re-authentication.
 - Bounded single-resource mirror fetching (`fetchTufMirrorResource`/
   `fetch_tuf_mirror_resource` and `registry-operator tuf fetch`) layered on
   verified mirrors candidate selection: tries matching mirrors in declared
@@ -853,11 +911,15 @@ compatibility. In particular, it does not provide:
   keyless release signing remain classical; see `docs/supply-chain-model.md`);
 - automatic replacement of `PUBLIC_KEY`, publication verification, certification
   gates, read gates, transparency/witness trust, or trust ranking;
-- remote/authenticated client state custody or a full staged/authenticated
-  update protocol (bounded local client refresh across root rotation is
-  implemented via `refreshTufClient`/`refresh_tuf_client` and CLI
-  `tuf refresh`). Bounded local client state persistence (including delegated
-  target metadata) is implemented via the SDK state helpers and CLI `--state`;
+- a full staged/authenticated update protocol (bounded local client refresh
+  across root rotation is implemented via `refreshTufClient`/
+  `refresh_tuf_client` and CLI `tuf refresh`). Authenticated owner-scoped
+  remote client-state custody is implemented through the API, SDK methods, and
+  operator CLI (`tuf client-state get|put|clear`, `--remote-state` on
+  sync/fetch/refresh) described above (revisioned CAS-backed storage; not a
+  cryptographic authenticator of the stored state). Bounded local client state persistence
+  (including delegated target metadata) is implemented via the SDK state
+  helpers and CLI `--state`;
   persisted state can be re-authenticated offline against a pinned root via
   `verifyTufClientState`/`verify_tuf_client_state` (and CLI
   `verify tuf-client-state`). Parsing alone remains structural validation
@@ -930,8 +992,9 @@ the Helm chart wires the same values into both API and MCP deployments
 (`requirePqc` defaults true; set false for an explicit classical opt-out).
 Enabling TUF without at least one configured anchor fails configuration
 loading. The MCP gateway uses the same `TUF_ENABLED` / `TUF_REQUIRE_PQC` /
-`TUF_ROOT_BOOTSTRAP` variables for read-only inspection; TUF writes remain
-API-only and are never exposed through MCP.
+`TUF_ROOT_BOOTSTRAP` variables for read-only inspection; TUF repository-metadata
+writes remain API-only and are never exposed through MCP (client-state custody is
+also absent from MCP and lives on the authenticated management API/SDK).
 
 ## Management API
 
@@ -970,11 +1033,19 @@ category without buffering or hashing an invalid/oversized body.
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target/publication/artifact verification verdict (resolves delegated roles; requires the full chain when configured) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF repository-layout metadata read (version-prefixed when consistent snapshots are enabled, including `<version>.timestamp.json` latest and historical copies; `timestamp.json` serves the latest timestamp) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF repository-layout target read (`<sha256>.<targetPath>` when consistent snapshots are enabled, otherwise the logical target path) |
+| GET | `/v1/tuf-client-state/{repositoryId}` | Authenticated owner-scoped current client-state custody record (404 when absent/cleared) |
+| PUT | `/v1/tuf-client-state/{repositoryId}` | Create or replace caller's client state (`expected_revision` required for live state; optional when recreating after clear; `tuf:write`) |
+| DELETE | `/v1/tuf-client-state/{repositoryId}?expected_revision=<n>` | Clear caller's client-state pointer at the expected revision (`tuf:write`; CAS snapshots remain immutable) |
 
 Raw metadata responses include `Content-Digest` and
 `x-signet-digest-verified: true`; layout responses also include
 `x-signet-tuf-filename`. CAS digest failures fail closed even when the
-registry's ordinary artifact integrity mode is `warn`.
+registry's ordinary artifact integrity mode is `warn`. Public TUF metadata
+reads require no principal; client-state custody reads require an authenticated
+principal and are isolated to that principal's own state. Custody writes
+require `tuf:write` and are audited; state snapshots are stored as canonical
+JSON CAS artifacts under a 1 MiB canonical / 2 MiB raw-body cap with revision
+CAS and cleared tombstones, and responses are marked `Cache-Control: no-store`.
 
 ### Automatic target-removal revocation
 
@@ -1109,9 +1180,10 @@ with a missing delegated role metadata claim reports
 `registry.get_tuf_metadata` lookup with no accepted version returns
 `TUF_METADATA_NOT_FOUND`; non-JSON or non-object target content returns
 `TUF_DOCUMENT_INVALID` (`TUF target content document is invalid.`). MCP
-exposes no TUF writes: bootstrap, root rotation, targets/delegated-targets
-publication, snapshot/timestamp publication, and mirrors publication remain
-API-only (`tuf:write`) and audited. No signing-key custody is added.
+exposes no TUF repository-metadata writes: bootstrap, root rotation,
+targets/delegated-targets publication, snapshot/timestamp publication, and
+mirrors publication remain API-only (`tuf:write`) and audited; client-state
+custody is likewise not exposed through MCP. No signing-key custody is added.
 
 ### SDK and CLI read-only inspection
 
@@ -1631,11 +1703,11 @@ unset (the failing link may be a delegated role). Success returns `reason:
 "synced"` with verified
 `timestamp`/`snapshot`/`targets`/`delegated` documents (`path`, `url`,
 `sha256`, `length`, per-document `attempts`, `bytes`), root context, aggregate
-`attempts`, and the full `verification` result. Remote authenticated client
-state custody and online timestamp scheduling are not performed; callers can
-persist the verified bundle locally with the SDK state helpers or CLI `--state`,
-re-authenticate it offline against the pinned root with
-`verifyTufClientState`/`verify_tuf_client_state` (or CLI
+`attempts`, and the full `verification` result. Online timestamp scheduling is
+not performed; callers can persist the verified bundle locally with the SDK
+state helpers or CLI `--state`, optionally store it through authenticated
+client-state custody (API/SDK/CLI), re-authenticate it offline against the pinned
+root with `verifyTufClientState`/`verify_tuf_client_state` (or CLI
 `verify tuf-client-state`), use the separate root update and client-refresh
 helpers to advance the pinned root
 and transition state across rotation, and persist verified multi-target install
@@ -1681,7 +1753,12 @@ caller-managed state file and map it back to these previous inputs. Parsing is
 structural only; callers should re-authenticate persisted state against the
 pinned root with `verifyTufClientState`/`verify_tuf_client_state` (or CLI
 `verify tuf-client-state`) before trusting it, and protect it as local trust
-state. Remote server-side custody remains follow-up work.
+state. Authenticated owner-scoped API/SDK/CLI custody is available (snapshots
+are content-addressed CAS artifacts retrievable by digest, not secret storage),
+and retrieved state remains untrusted until re-authenticated against the pinned
+root. The CLI exposes `tuf client-state get|put|clear` and `--remote-state` on
+sync/fetch/refresh (strict state validation, optimistic concurrency, non-atomic
+local-vs-remote commit on remote write failure).
 
 The operator CLI verifies TUF metadata files without network access, fetches
 one metadata/target resource from verified mirror candidates, syncs and
@@ -2295,6 +2372,8 @@ over a TUF target entry.
 - No private namespace partitioning of TUF repositories in this slice.
 - Read-only MCP, SDK, and CLI TUF inspection surfaces, offline CLI
   verification commands (`verify tuf-root|tuf-snapshot|tuf-timestamp|tuf-targets|tuf-mirrors|tuf-client-state`),
+  authenticated client-state custody (API/SDK/CLI owner-scoped read/write/clear;
+  CLI `tuf client-state get|put|clear` and `--remote-state`),
   bounded single-resource mirror fetch (`tuf fetch`, `fetchTufMirrorResource`,
   `fetch_tuf_mirror_resource`), bounded verified root update (`tuf update-root`,
   `fetchTufVerifiedRootUpdate`, `fetch_tuf_verified_root_update`), verified
@@ -2357,7 +2436,7 @@ over a TUF target entry.
   scanning, explicit unrecorded regular-file pruning, explicit unrecorded entry
   pruning (regular files, symlinks, empty directories, and opt-in explicit
   non-empty directories/special files including non-target-grammar names), and
-  consistent-snapshot downgrade checks are implemented. Remote authenticated
-  client state custody, a complete install/update client protocol,
-  automatic/unattended pruning or deletion, and crash-atomic multi-file prune
-  transactions remain follow-up work.
+  consistent-snapshot downgrade checks and authenticated owner-scoped client
+  state custody are implemented. A complete install/update client protocol,
+  online timestamp scheduling, automatic/unattended pruning or deletion, and
+  crash-atomic multi-file prune transactions remain follow-up work.

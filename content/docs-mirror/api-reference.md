@@ -251,6 +251,9 @@ replacement for `PUBLIC_KEY`.
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict (resolves delegated roles) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF layout metadata read (`root`/`targets`/`snapshot`/`timestamp`/`mirrors` plus delegated metadata; version-prefixed when `consistent_snapshot` is true, including `<version>.timestamp.json` latest and historical copies; `timestamp.json` serves the latest timestamp) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF layout target read (`<sha256>.<targetPath>` when `consistent_snapshot` is true) |
+| GET | `/v1/tuf-client-state/{repositoryId}` | Authenticated owner-scoped current TUF client-state custody record |
+| PUT | `/v1/tuf-client-state/{repositoryId}` | Create/replace caller TUF client state (`expected_revision` for live state; optional when recreating after clear; `tuf:write`) |
+| DELETE | `/v1/tuf-client-state/{repositoryId}?expected_revision={n}` | Clear caller TUF client-state pointer at the expected revision (`tuf:write`; CAS snapshots remain) |
 
 The same read-only inspection surface is exposed through MCP as
 `registry.get_tuf_status`, `registry.get_tuf_metadata` (all five top-level
@@ -273,10 +276,51 @@ raw reads; metadata accepts `root`, `targets`, `snapshot`, `timestamp`, or
 anonymous
 read-only webapp page `/tuf` (local repository/role/version/delegated-role/
 target-path validation with 400 and no API call on invalid input; local
-fail-closed `Content-Digest` + JSON validation for raw reads). TUF writes stay
-API-only and are never exposed through MCP, SDK, CLI, or the webapp.
+fail-closed `Content-Digest` + JSON validation for raw reads). TUF repository
+metadata writes stay API-only and are never exposed through MCP, SDK, CLI, or
+the webapp.
 
-Writes require `tuf:write`, are audited, and derive the actor from the
+Authenticated TUF client-state custody (`GET | PUT | DELETE
+/v1/tuf-client-state/{repositoryId}`; SDK `getTufClientState`/
+`putTufClientState`/`deleteTufClientState` and Python
+`get_tuf_client_state`/`put_tuf_client_state`/`delete_tuf_client_state`) is
+owner-scoped to the authenticated principal (SHA-256 reference of
+`principal.type:principal.id`) and repository ID. Unlike anonymous TUF metadata
+reads, custody reads require authentication; PUT/DELETE require `tuf:write` and
+are audited. PUT accepts `{ state, expected_revision? }` (body revision must be
+a JSON integer, not a coerced string/boolean), validates the minimal v1 state
+envelope, canonicalizes the state as JCS JSON under a 1 MiB cap, stores it as
+an immutable CAS snapshot, and advances a revisioned `TUF_CLIENT_STATE` pointer.
+The raw PUT request body is bounded at 2 MiB before JSON parsing (audited 413).
+Creation starts at revision 1 (a PUT carrying `expected_revision` when no
+record exists returns 404 `TUF_CLIENT_STATE_NOT_FOUND`); replacing live state requires
+`expected_revision`, with `409 TUF_CLIENT_STATE_CONFLICT` on revision mismatch
+or concurrent writers. DELETE requires `expected_revision` and writes a cleared
+tombstone revision (GET then returns 404 `TUF_CLIENT_STATE_NOT_FOUND`); a later
+PUT recreates at the next revision, either without `expected_revision` or with
+the tombstone revision, while concurrent recreate writers still serialize
+through the same revision CAS. CAS snapshots remain immutable. Custody
+responses carry `Cache-Control: no-store`. Explicit errors:
+`TUF_CLIENT_STATE_INVALID` (400), `TUF_CLIENT_STATE_TOO_LARGE` (413),
+`TUF_CLIENT_STATE_CONFLICT` (409), `TUF_CLIENT_STATE_NOT_FOUND` (404),
+`TUF_CLIENT_STATE_CORRUPT` (500), `TUF_DISABLED`/
+`TUF_REPOSITORY_NOT_BOOTSTRAPPED` (503). Custody validates only the minimal v1
+envelope (unknown fields are preserved) and is durable access-controlled
+storage plus optimistic concurrency, not full schema validation or
+cryptographic authentication: clients re-authenticate the state offline with
+`verifyTufClientState`/`verify_tuf_client_state` against a pinned root.
+Snapshots use the shared content-addressed artifact store (immutable and
+retrievable by digest through the artifact API), so custody is not a secret
+store. The custody endpoints are not exposed through MCP or the webapp; the
+operator CLI exposes `tuf client-state get|put|clear` (authenticated
+`--api-token`) and `--remote-state` on `tuf sync-metadata`/`fetch-target`/
+`fetch-targets`/`refresh` (read previous state before mirror network, validate
+record digest/length + strict state schema + repository/root context, then PUT
+new state with the prior record's `expected_revision` after local outputs
+commit; remote write failures exit non-zero after local outputs remain
+committed). The TS/Python SDKs expose custody methods as well.
+
+TUF metadata writes require `tuf:write`, are audited, and derive the actor from the
 authenticated principal. Upload bytes are streamed under a 1 MiB cap and pinned
 exactly; oversized bodies return `413 TUF_DOCUMENT_TOO_LARGE`, while malformed
 UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Accepting newer
@@ -300,9 +344,10 @@ while a failure draining older pending revocations before a newer write returns
 Public reads require no principal. Raw metadata responses are
 digest-verified and carry `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
-layout and delegated-target rules, and explicit limitations (remote
-authenticated client state custody, and a complete install/update protocol,
-online timestamp scheduling, and full updater compatibility remain follow-up;
+layout and delegated-target rules, and explicit limitations (a complete
+install/update protocol, online timestamp scheduling, and full updater
+compatibility remain follow-up; authenticated owner-scoped API/SDK/CLI
+client-state custody is available;
 bounded multi-target verified fetch and atomic directory installation, bounded
 target install inventory with read-only installed-target verification and
 bounded explicit-target pruning, bounded client refresh across root rotation,
@@ -889,6 +934,39 @@ never displace a newer declaration. Missing packages return
 `ONTOLOGY_PACKAGE_NOT_FOUND` (404); wrong-kind or unreadable packages return
 `ONTOLOGY_CURRENT_INVALID` / `ONTOLOGY_PACKAGE_INVALID` (400).
 
+Every accepted `action: "declare"` declaration that is the current head also
+creates (or confirms) a deterministic planned revalidation job for the same
+`ontology_kind`:
+`job_id = "ontology-impact-<ontology_kind>-<declaration_sha256>"` with
+`scope: "ontology_impact"`, `entity_type: "all"`, `limit: 25`, `mode:
+"revalidate"`, `author`/`created_by` set to the declaration's principal-derived
+`declared_by`, `origin: "ontology_current_declaration"`,
+`source_declaration_id`, `source_declaration_urn`,
+`source_declaration_sha256`, and `source_ontology_version`. The create response
+includes `auto_revalidation_job: { revalidation_job, created }` for declaration
+responses, or `null` for clears and for replays of declarations that are no
+longer the current head. Creation is idempotent across exact replays; if a
+declaration was accepted but job creation failed, replaying that current
+declaration repairs the missing deterministic job (with `created: true` for the
+job) without duplicating it. Old declaration replays and clears never create a
+job. The deterministic `ontology-impact-` job-id prefix is reserved for these
+automatic jobs: manual `POST /v1/revalidation-jobs` requests using it fail with
+`400 VALIDATION_ERROR` (direct core calls fail with
+`REVALIDATION_JOB_ID_RESERVED`), and a pre-existing conflicting record at the
+deterministic URN fails automatic creation explicitly with
+`409 REVALIDATION_JOB_CREATE_CONFLICT` without being overwritten. The head is
+rechecked immediately before creating the job; under concurrent declaration
+advances automatic job creation is best-effort (a declaration superseded
+before that recheck creates none), and execution always evaluates the
+operator-current ontology at execution time and records that execution
+snapshot separately from the declaration origin/source provenance. Job
+creation itself is a planned, non-destructive `revalidate` write only:
+execution happens through an explicit `POST /v1/revalidation-jobs/{jobId}/execute`
+call or the opt-in bounded scheduled drain below under the normal
+`revalidation:write`, namespace-authority, actor, and claim semantics (opt-in
+`mode: "recertify"` remains an explicit job request), and no job executes
+automatically from this trigger alone.
+
 The head and its immutable CAS history are operator evidence only. Creating a
 newer package, changing lineage, or promoting a de-facto term never advances the
 head implicitly. Package reads, validation, certification, exact
@@ -948,8 +1026,11 @@ The read-only MCP tool `registry.get_ontology_drift` and the typed SDK clients
 (`RegistryClient.getOntologyDrift` in TypeScript,
 `RegistryClient.get_ontology_drift` in Python) expose the same advisory
 comparison (explicit target or operator-current; non-comparison postures never
-fall back to latest). Automatic ontology-drift-driven recertification remains
-deferred (opt-in scheduled recertification jobs are available separately).
+fall back to latest). Accepted current-head declarations now automatically
+create a deterministic planned, non-destructive `ontology_impact` revalidation
+job (see the current-declaration section above); execution is explicit or via
+the opt-in bounded scheduled drain, and opt-in `mode: "recertify"` execution
+remains explicit (scheduled recertification jobs are available separately).
 
 Policy packages come in two authoring formats, selected with
 `shapes_format`:
@@ -1343,8 +1424,9 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 | GET | `/v1/recertification/ontology-impact` | Read-only certified/deprecated-version impact against operator-current skill-area or registry-shape ontology |
 | GET | `/v1/recertification/published-ontology-impact` | Read-only impact for an operator-selected exact published or deprecated validation report |
 | GET | `/v1/revalidation-jobs` | List scheduled revalidation/recertification jobs |
-| POST | `/v1/revalidation-jobs` | Create a bounded job (`revalidation:write`; `mode=revalidate|recertify`) |
+| POST | `/v1/revalidation-jobs` | Create a bounded job (`revalidation:write`; `scope=due|approaching|all|ontology_impact`, `mode=revalidate|recertify`) |
 | GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation/recertification job |
+| POST | `/v1/revalidation-jobs/drain-planned-ontology-impact` | Drain up to `limit` (1–100, default 25) eligible planned automatic ontology-impact `revalidate` jobs (`revalidation:write`; full namespace span required under namespace enforcement) |
 | POST | `/v1/revalidation-jobs/{jobId}/execute` | Execute a job (`revalidation:write`; idempotent on replay) |
 
 The read-only recertification/revalidation reads (`GET /v1/recertification/queue`,
@@ -1362,9 +1444,14 @@ fail explicitly (`REVALIDATION_JOB_NOT_FOUND`); queue defaults are
 `state=all`, `entity_type=all`; none of these read surfaces writes jobs or
 runs revalidation.
 
-Job creation body: `{ job_id, author, scope?, entity_type?, limit?, mode? }`.
+Job creation body:
+`{ job_id, author, scope?, entity_type?, limit?, mode?, ontology_kind?, base_ontology_version? }`.
 `scope` defaults to `due`, `entity_type` to `all`, `limit` is clamped to
-1..200, and `mode` defaults to `revalidate`:
+1..200, and `mode` defaults to `revalidate`. Queue scopes (`due`,
+`approaching`, `all`) process the recertification queue; `scope:
+"ontology_impact"` selects lifecycle-`certified` versions with exact
+`assessment: "drift_detected"` rows against verified operator-current ontology
+(detailed below). Both share the mode semantics:
 
 - `mode: "revalidate"` records fresh validation outcomes only; lifecycle status
   is unchanged (the existing non-destructive scheduled re-validation path).
@@ -1396,16 +1483,146 @@ without a revision) before any side effects; a concurrent execute receives
 `409 REVALIDATION_JOB_EXECUTE_CONFLICT`, while replay after completion returns
 the recorded run idempotently.
 
-Job idempotency/conflict checks include `mode` and the principal-derived
-creator; the planned job records `mode`, `created_by`, and `revision`, and
-completed jobs record `execution_mode` (plus `results_sha256` and
-`results_artifact_urn` for the execution evidence artifact, which also records
-the mode and per-candidate outcomes). Both write routes require the
-`revalidation:write` API-key scope (legacy `write`/`lifecycle` keys retain full
-access). The Helm CronJob (`revalidation.mode: recertify`) and the Cloudflare
-scheduled runner (`REVALIDATION_MODE=recertify`) expose the same opt-in
-(default `revalidate`). Read job records remain read-only and never execute or
-renew anything.
+#### Ontology-impact-targeted jobs (`scope: "ontology_impact"`)
+
+`scope: "ontology_impact"` requires `ontology_kind=skill_area|registry_shape`
+(API schema rejects a missing kind with `400 VALIDATION_ERROR`; direct core
+calls reject invalid scope/kind/base or ontology fields on a queue scope with
+`REVALIDATION_JOB_SCOPE_INVALID`, also 400). Optional
+`base_ontology_version` (1–200 characters) narrows the selection to versions
+whose certification evidence is bound to that exact ontology version.
+`entity_type`, `limit`, and `mode` apply as above; `mode` still defaults to
+`revalidate`. `ontology_kind` and `base_ontology_version` are forbidden on
+queue scopes, stored on the planned job, and included in job
+idempotency/conflict comparison with `scope`/`entity_type`/`limit`/`mode`.
+Manual job creation rejects the reserved `ontology-impact-` job-id prefix
+(`400 VALIDATION_ERROR`; direct core `REVALIDATION_JOB_ID_RESERVED`).
+
+Execution recomputes the same bounded exact-evidence ontology impact as
+`GET /v1/recertification/ontology-impact` with `lifecycle=certified` (read-only
+rows, paged 200 items at a time) and targets only
+`assessment: "drift_detected"` rows; aligned rows and
+`ontology_unreadable`/`evidence_mismatch` rows are never guessed into a
+renewal, and deprecated/other lifecycles are excluded. Impact order is
+preserved (oldest valid `certified_at` first, then publication URN), while
+namespace authority and mode eligibility are filtered **before** the job limit
+is applied so unauthorized rows cannot starve eligible candidates; namespace
+authority is also applied during impact candidate evaluation so
+out-of-namespace rows are skipped before impact evaluation budgets are
+charged. Each targeted row then runs the normal `revalidate` or `recertify`
+operation with the same validation-first, human-review,
+publication-trust, actor-attribution, audit, and per-candidate `skipped` error
+semantics as queue-scoped jobs. For `mode: "recertify"`, the job passes each
+targeted version's exact existing `bound_ontology_version` as the
+recertification governance ontology so exact certification-evidence
+fingerprints are preserved even when the bound policy has no
+`required_ontology_version` gate; policy-required ontology gates still apply
+and reject a conflicting rebind. The job does not silently rebind
+certification to operator-current ontology, and semantic drift is not cleared
+by refreshing validation or certification evidence.
+
+Selection fails closed before any per-version side effects if the current
+ontology is undeclared/cleared/invalid or cannot be evaluated, if the current
+declaration or impact set changes between selection pages (fetched pages are
+re-verified for identical ordered item content and snapshot before any side
+effects), or if the impact evaluation budget is exceeded. Duplicate selected
+publications across pages also fail closed. The revisioned claim is released back to
+`planned` (with a new revision and no `executed_at`/results) so the job can be
+retried, and the execute request returns `409 ONTOLOGY_IMPACT_NOT_EVALUATED`
+or `413 ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE`. Malformed pre-revision legacy
+records with `scope: "ontology_impact"` are refused with
+`409 REVALIDATION_JOB_EXECUTE_CONFLICT` before claiming. Completed jobs record
+`current_ontology_declaration_sha256` and `current_ontology_version` in
+addition to the target fields; result entries add `assessment: "drift_detected"`,
+`bound_ontology_version`, and `drift_changes_sha256`, and the execution evidence
+artifact includes `ontology_kind`, `base_ontology_version` (or null), the
+current declaration/ontology snapshot, and per-candidate outcomes. Accepted
+current-head ontology declarations automatically create a deterministic planned
+revalidation job for the declared kind (`origin: "ontology_current_declaration"`,
+`source_declaration_*` provenance properties, `mode: "revalidate"`, limit 25;
+see the current-declaration section above); execution is explicit or via the
+opt-in scheduled drain for current-head auto jobs, and `mode: "recertify"` jobs
+are still explicit API writes.
+
+Automatic jobs are global governance triggers: when namespace enforcement is
+enabled, executing one directly or draining automatic jobs requires authority
+spanning every configured namespace (`all_namespaces`, e.g. a platform admin or
+the internal scheduled runner). A namespace-restricted principal receives
+`403 REVALIDATION_JOB_NAMESPACE_FORBIDDEN` before any claim, so it can never
+complete an automatic job with partial or zero candidate coverage. Direct
+execution of an automatic job also fails closed with
+`409 ONTOLOGY_IMPACT_SOURCE_DECLARATION_STALE` when its source declaration is
+no longer the current head (or its source-declaration metadata is missing or
+invalid), `409 REVALIDATION_JOB_EXECUTE_CONFLICT` when an automatic-origin
+record is not a revalidate ontology-impact job, and
+`400 ONTOLOGY_CURRENT_INVALID` on invalid current-declaration posture.
+
+`POST /v1/revalidation-jobs/drain-planned-ontology-impact` accepts
+`{ author, limit? }` (`limit` 1–100, default 25; the body `limit` must be a
+JSON integer) and requires `revalidation:write`; the authenticated principal
+supplies namespace/actor authority exactly as job execution does. Under
+namespace enforcement, a principal without full configured namespace span
+receives `403 REVALIDATION_JOB_NAMESPACE_FORBIDDEN` and no jobs are executed.
+Any invalid current-declaration posture fails the drain closed with
+`400 ONTOLOGY_CURRENT_INVALID` before executing any job (it is never silently
+counted as stale). Job selection pages through `REVALIDATION_JOB` records in
+bounded pages of 200 and fails closed with `413
+REVALIDATION_JOB_DRAIN_SCAN_LIMIT` if more than 5,000 records exist; only the
+affected ontology kind is re-verified before each attempted job. The endpoint
+selects only planned jobs with
+`origin: "ontology_current_declaration"`, `scope: "ontology_impact"`, and
+`mode: "revalidate"` (explicit recertify jobs are never drained), then keeps
+only jobs whose `ontology_kind` current declaration is still `declared` with
+`declaration_sha256` matching the job's `source_declaration_sha256`
+(stale/superseded/cleared-declaration jobs are counted in
+`stale_skipped_count` and left planned). It attempts up to `limit` eligible
+jobs (oldest `created_at` first, then URN), rechecks the current declaration
+before each job, executes them through the same normal job execution path, and
+returns `{ max_jobs, planned_auto_count, eligible_count, stale_skipped_count,
+attempted_count, completed_count, failed_count, skipped_count, deferred_count,
+results }`; `results` records per-job
+`job_id`/`ontology_kind`/`source_declaration_sha256`/`outcome` plus completion
+counts or structured `error_code`/`error`. `outcome` is `completed`, `failed`,
+or `skipped` (a declaration that changed mid-drain yields
+`ONTOLOGY_IMPACT_SOURCE_DECLARATION_STALE`; a concurrent executor/status
+conflict yields `REVALIDATION_JOB_EXECUTE_CONFLICT` and is never counted as a
+scheduled failure). `completed_count + failed_count + skipped_count =
+attempted_count`, and `deferred_count = eligible_count - attempted_count`.
+Revisioned jobs released after a post-claim failure return to `planned` so they
+can be retried; per-job failures are reported in `failed_count` with HTTP 200
+so the caller/scheduler can decide how to surface them, while a hard process
+abort during execution can still leave a job `running` (no stale-lease
+recovery is implemented) and legacy non-revisioned jobs have no revision to
+release and remain `running` with their one-way claim node after a post-claim
+failure. The endpoint performs no other job execution, and automatic
+recertification remains explicit.
+
+Job idempotency/conflict checks include `mode`, the ontology-impact target
+fields, internal origin/source-declaration provenance when present, and the
+principal-derived creator; the planned job records `mode`, `created_by`,
+`ontology_kind`/`base_ontology_version` for ontology-impact jobs, optional
+`origin`/`source_declaration_id`/`source_declaration_urn`/
+`source_declaration_sha256`/`source_ontology_version` for automatically created
+jobs, and `revision`, and completed jobs record `execution_mode` (plus
+`results_sha256` and `results_artifact_urn` for the execution evidence
+artifact, which also records the mode and per-candidate outcomes). Both write
+routes require the `revalidation:write` API-key scope (legacy `write`/`lifecycle`
+keys retain full access). The Helm CronJob (`revalidation.mode: recertify`) and
+the Cloudflare scheduled runner (`REVALIDATION_MODE=recertify`) expose the same
+opt-in (default `revalidate`) queue-scoped modes; they do not create
+ontology-impact-targeted jobs automatically. Both scheduled runners accept an
+opt-in `revalidation.executePlannedOntologyImpact: true` /
+`REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT=true` flag (default false;
+invalid values fail closed before creating/executing the normal queue job) that
+calls this drain endpoint (Helm) or the same in-process core drain (Cloudflare,
+which has full configured namespace span) and rejects the scheduled invocation
+if the drain reports failed jobs or encounters an error (stale/claim-conflict
+`skipped` outcomes do not fail it). Under namespace enforcement, the Helm
+CronJob's API key has one immutable namespace and must therefore cover the
+configured namespace set (e.g. a `global`-only deployment); otherwise its drain
+call fails closed with `403 REVALIDATION_JOB_NAMESPACE_FORBIDDEN` and the
+scheduled job exits non-zero. Read job records remain read-only and never
+execute or renew anything.
 
 #### Advisory ontology recertification impact
 
@@ -1473,9 +1690,16 @@ form), the typed SDK clients (`RegistryClient.getOntologyImpact` in TypeScript,
 `RegistryClient.get_ontology_impact` in Python; each defaults to `skill_area`
 and accepts `registry_shape`), and the read-only MCP tool
 `registry.get_ontology_impact` (same default/optional kind) wrap this GET as
-read-only advisory surfaces; automatic ontology-driven recertification and
-corpus-wide latest-report inference remain deferred (opt-in scheduled
-recertification job mode is delivered separately); the attention inbox surfaces
+read-only advisory surfaces; explicit ontology-impact-targeted
+revalidation/recertification jobs (`POST /v1/revalidation-jobs` with
+`scope: "ontology_impact"`) select certified drift rows separately without
+rebinding ontology; accepted current-head declarations automatically create a
+deterministic planned revalidation job for their kind (executed explicitly or
+by the opt-in bounded scheduled current-head drain; scheduled recertification
+stays explicit), while automatic recertification and corpus-wide
+latest-report inference remain deferred (queue- and impact-scoped scheduled
+recertification jobs are delivered separately); the
+attention inbox surfaces
 operator-current posture, certified impact rows for every declared current
 kind, and for each declared current a per-kind bounded scan of every strict
 validation report linked to a lifecycle-published version — evaluated against
@@ -1735,49 +1959,86 @@ it never changes claim metadata, trust, certification, or read gates.
 | GET | `/v1/time-aware/workspaces` | List workspaces |
 | GET | `/v1/time-aware/workspaces/{workspaceId}` | Get workspace |
 | GET | `/v1/time-aware/manifests` | List artifact manifests |
+| GET | `/v1/time-aware/manifests/{manifestId}` | Get artifact manifest details (manifest, blobs, including commits) |
 | GET | `/v1/time-aware/retention-roots` | List retention roots |
 | GET | `/v1/time-aware/retention-roots/{rootId}/analysis` | Retention analysis |
 | GET | `/v1/time-aware/retention-roots/{rootId}/gc-plan` | GC plan preview |
 | GET | `/v1/time-aware/gc-jobs` | List GC jobs |
+| GET | `/v1/time-aware/gc-jobs/{jobId}` | Get GC job details (job, linked retention roots) |
 | POST | `/v1/time-aware/gc-jobs` | Create GC job |
 | POST | `/v1/time-aware/gc-jobs/{jobId}/execute` | Execute GC job |
 | POST | `/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` | Create draft workspace |
 | GET | `/v1/graph/subgraph` | Read graph subgraph |
 
+REF, TAG, and WORKSPACE nodes carry optional first-class temporal metadata:
+`transaction_time`, `valid_from`, and `valid_to` (ISO-like datetimes of at most
+100 characters; when both bounds are present `valid_from` must precede
+`valid_to`). Empty/over-length/non-ISO temporal values and invalid windows
+return `400 TIME_AWARE_TEMPORAL_INVALID` (wrong JSON types remain schema
+`VALIDATION_ERROR`). `POST
+/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` accepts these
+optional fields alongside `owner`/`expires_at`/`promotion_path`. Pointer list
+and detail reads require both the pointer node and its target/base commit to
+match the temporal query (detail reads return 404 when hidden and filter target
+commit parents by the query); commit-detail linked pointers, retention-root
+analyses, and GC plan blockers honor pointer temporal metadata as well.
+Existing objects without temporal fields keep their prior behavior.
+
+Manifest and GC job detail reads are deterministic and read-only:
+`GET /v1/time-aware/manifests/{manifestId}` returns `{ manifest, blobs,
+included_by_commits }` where blobs are resolved from `sg:containsBlob` and
+commits from incoming `sg:includesManifest` edges (both sorted by URN; missing
+manifest returns 404 `ARTIFACT_MANIFEST_NOT_FOUND`), and
+`GET /v1/time-aware/gc-jobs/{jobId}` returns `{ gc_job, retention_roots }` where
+roots are resolved from `sg:analyzesRetentionRoot` (sorted by URN; missing job
+returns 404 `GC_JOB_NOT_FOUND`). GC job properties include durable `planned` /
+`completed` state and `plan_only` execution evidence without executing or
+deleting anything.
+
 The time-aware read GETs listed above (`/commits`, `/refs`, `/tags`,
-`/workspaces`, `/manifests`, `/retention-roots`, `/retention-roots/{rootId}/analysis`,
-`/retention-roots/{rootId}/gc-plan`, and `/gc-jobs`) are exposed read-only
-through MCP `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
+`/workspaces`, `/manifests`, `/manifests/{manifestId}`, `/retention-roots`,
+`/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
+`/gc-jobs`, and `/gc-jobs/{jobId}`) are exposed read-only through MCP
+`registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
 `registry.get_ref`, `registry.list_tags`, `registry.get_tag`,
 `registry.list_workspaces`, `registry.get_workspace`,
-`registry.list_artifact_manifests`, `registry.list_retention_roots`,
-`registry.analyze_retention_root`, `registry.preview_gc_plan`, and
-`registry.list_gc_jobs` (list, commit-detail, analysis, and GC-plan preview
-reads accept optional `valid_at`/`transaction_as_of` ISO-like temporal filters;
-missing entities return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
-`WORKSPACE_NOT_FOUND`, or `RETENTION_ROOT_NOT_FOUND`; MCP mirrors the API
+`registry.list_artifact_manifests`, `registry.get_artifact_manifest`,
+`registry.list_retention_roots`, `registry.analyze_retention_root`,
+`registry.preview_gc_plan`, `registry.list_gc_jobs`, and
+`registry.get_gc_job` (list, commit/ref/tag/workspace-detail, analysis, and
+GC-plan preview reads accept optional `valid_at`/`transaction_as_of` ISO-like
+temporal filters; detail reads return 404 outside visibility; missing entities
+return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
+`WORKSPACE_NOT_FOUND`, `RETENTION_ROOT_NOT_FOUND`,
+`ARTIFACT_MANIFEST_NOT_FOUND`, or `GC_JOB_NOT_FOUND`; MCP mirrors the API
 `TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
-or draft creation), TS/Python SDK time-aware read methods, anonymous CLI
-`registry-operator time-aware ...` subcommands, and the anonymous read-only
-webapp page `/time-aware` (GET-only commits/refs/tags/workspaces lists and
-exact detail records; local validation for `valid_at`/`transaction_as_of`
-ISO-like ≤100 and `commit_urn`/`base_commit_urn`/`commit_id`/`ref_name`/
-`tag_name`/`workspace_id` ≤500 with 400 and no API call on invalid input;
-fail-soft sections; no create, execute, or draft controls), and the
-anonymous read-only webapp page `/retention` (GET-only manifests, retention
-roots, root reachability analysis/GC plan preview, and GC jobs; optional
-`valid_at`/`transaction_as_of` ISO-like ≤100 and `root_id` ≤500 validated
-locally with 400 and no API call on invalid input; fail-soft sections; no
-create, execute, delete, or draft controls). Creation and execution routes
-(`POST /v1/time-aware/*`) remain API-only.
+or draft creation), TS/Python SDK time-aware read methods (including
+`getArtifactManifest`/`get_artifact_manifest` and `getGcJob`/`get_gc_job`),
+anonymous CLI `registry-operator time-aware ...` subcommands (including
+`manifests get --manifest-id <id>` and `gc-jobs get --job-id <id>`), and the
+anonymous read-only webapp page `/time-aware` (GET-only
+commits/refs/tags/workspaces lists and exact detail records; temporal filters
+are forwarded to commit/ref/tag/workspace detail reads; local validation for
+`valid_at`/`transaction_as_of` ISO-like ≤100 and
+`commit_urn`/`base_commit_urn`/`commit_id`/`ref_name`/`tag_name`/
+`workspace_id` ≤500 with 400 and no API call on invalid input; fail-soft
+sections; no create, execute, or draft controls), and the anonymous read-only
+webapp page `/retention` (GET-only manifests, exact manifest detail, retention
+roots, root reachability analysis/GC plan preview, GC jobs, and exact GC job
+detail; optional `valid_at`/`transaction_as_of` ISO-like ≤100 and
+`root_id`/`manifest_id`/`gc_job_id` ≤500 validated locally with 400 and no API
+call on invalid input; renders manifest blobs/including commits and GC job
+retention roots; fail-soft sections; no create, execute, delete, or draft
+controls). Creation and execution routes (`POST /v1/time-aware/*`) remain
+API-only.
 
 The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):
 deterministic sorted nodes (`id`, `urn`, `entity_type`, `label`,
 `properties`) and outbound edges (`id`, `from_urn`, `to_urn`, `predicate`,
-`label`) rooted at `root_urn`. Operator-only webhook configuration/delivery
-and usage-feedback entities (and their relation edges) are excluded from the
-public projection. Missing or operator-only roots return 404
+`label`) rooted at `root_urn`. Operator-only webhook configuration/delivery, usage-feedback, and
+TUF client-state custody entities (and their relation edges) are excluded from
+the public projection. Missing or operator-only roots return 404
 `GRAPH_ROOT_NOT_FOUND`. The same read-only projection is exposed through MCP
 `registry.get_graph_subgraph`, TS/Python SDK
 `getGraphSubgraph`/`get_graph_subgraph`, and anonymous CLI
@@ -1799,6 +2060,11 @@ Errors use a stable machine-readable shape:
 
 Common codes:
 - `VALIDATION_ERROR` — request failed schema validation (400)
+- `REVALIDATION_JOB_SCOPE_INVALID` — invalid revalidation job scope, ontology-impact target, or ontology fields on a queue scope (400)
+- `REVALIDATION_JOB_MODE_INVALID` — invalid revalidation job mode (400)
+- `REVALIDATION_JOB_ID_RESERVED` — manual revalidation job uses the reserved automatic `ontology-impact-` prefix (400; direct core calls; API schema returns `VALIDATION_ERROR`)
+- `ONTOLOGY_IMPACT_NOT_EVALUATED` — ontology-impact job execution could not evaluate or pin a stable current impact snapshot (409; claim released back to planned)
+- `TIME_AWARE_TEMPORAL_INVALID` — invalid time-aware pointer temporal metadata content/size or window (400; wrong JSON types remain `VALIDATION_ERROR`)
 - `AUTH_UNAUTHENTICATED` — missing/invalid bearer token (401)
 - `AUTH_FORBIDDEN` — authenticated but not allowed (403)
 - `*_NOT_FOUND` — entity not found (404)

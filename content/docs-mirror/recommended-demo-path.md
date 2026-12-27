@@ -1,4 +1,4 @@
-## Blessed Demo Path
+## Recommended Demo Path
 
 This document is the source of truth for the first-user demo of Signet.
 
@@ -13,7 +13,7 @@ It is optimized for one coherent local story:
 
 ### What gets seeded
 
-The blessed demo pack contains:
+The recommended demo pack contains:
 - one demo agent: `cursor:registry-agent`
 - one MCP usage skill: `skill:registry-mcp`
 - one fun content skill: `skill:tame-llama`
@@ -55,7 +55,7 @@ Current default metadata backend:
 Current default artifact backend:
 - filesystem CAS under `data/registry/objects/`
 
-### Step 2. Run the blessed bootstrap
+### Step 2. Run the recommended bootstrap
 
 ```bash
 cd signet/client/registry-cli
@@ -66,7 +66,7 @@ npm run dev -- bootstrap test --reset --force --up
 This command is the preferred first-user path.
 
 It will:
-- seed the blessed demo manifest through `service/api`
+- seed the recommended demo manifest through `service/api`
 - verify the seeded entities through `service/api`
 - verify registry discovery/load through `service/mcp`
 - mint local API and MCP bearer tokens when needed
@@ -183,7 +183,7 @@ make down
 make up
 ```
 
-Then re-run the same blessed bootstrap command:
+Then re-run the same recommended bootstrap command:
 
 ```bash
 cd signet/client/registry-cli
@@ -194,7 +194,7 @@ The CLI report records the active graph backend lane.
 
 ### Mock-Okta browser admin proof
 
-The blessed demo path keeps MCP usage and browser admin proof separate.
+The recommended demo path keeps MCP usage and browser admin proof separate.
 
 After the bootstrap succeeds, you can prove the thin admin UI path:
 
@@ -219,4 +219,4 @@ npm run dev -- local reset --force
 npm run dev -- bootstrap test --reset --force --up
 ```
 
-The reset command also clears stored run artifacts for the blessed demo path.
+The reset command also clears stored run artifacts for the recommended demo path.

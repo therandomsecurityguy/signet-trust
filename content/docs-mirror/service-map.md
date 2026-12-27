@@ -103,22 +103,26 @@ Current responsibilities:
 - expose read-only bounded graph subgraph projection as
   `registry.get_graph_subgraph` over the shared registry core (root_urn plus
   optional depth 1..5, default 3; deterministic sorted nodes/edges;
-  operator-only webhook configuration/delivery and usage-feedback entities and
-  relation edges excluded; missing or operator-only roots return
+  operator-only webhook configuration/delivery, usage-feedback, and TUF
+  client-state custody entities and relation edges excluded; missing or
+  operator-only roots return
   `GRAPH_ROOT_NOT_FOUND`; no writes)
 - expose read-only time-aware navigation and planning as
   `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
   `registry.get_ref`, `registry.list_tags`, `registry.get_tag`,
   `registry.list_workspaces`, `registry.get_workspace`,
-  `registry.list_artifact_manifests`, `registry.list_retention_roots`,
-  `registry.analyze_retention_root`, `registry.preview_gc_plan`, and
-  `registry.list_gc_jobs` over the canonical internal time-aware core
+  `registry.list_artifact_manifests`, `registry.get_artifact_manifest`,
+  `registry.list_retention_roots`, `registry.analyze_retention_root`,
+  `registry.preview_gc_plan`, `registry.list_gc_jobs`, and
+  `registry.get_gc_job` over the canonical internal time-aware core
   (optional ISO-like `valid_at`/`transaction_as_of` temporal filters,
-  navigation details, retention reachability, GC plan preview, and job
-  summaries; missing entities return `COMMIT_NOT_FOUND`/`REF_NOT_FOUND`/
-  `TAG_NOT_FOUND`/`WORKSPACE_NOT_FOUND`/`RETENTION_ROOT_NOT_FOUND`; MCP
-  mirrors API `TIME_AWARE_*` graph/CAS configuration; no writes, job
-  execution, or draft creation)
+  navigation details, manifest detail with blobs/including commits, retention
+  reachability, GC plan preview, and GC job summary/detail with linked roots;
+  missing entities return `COMMIT_NOT_FOUND`/`REF_NOT_FOUND`/`TAG_NOT_FOUND`/
+  `WORKSPACE_NOT_FOUND`/`RETENTION_ROOT_NOT_FOUND`/
+  `ARTIFACT_MANIFEST_NOT_FOUND`/`GC_JOB_NOT_FOUND`; MCP mirrors API
+  `TIME_AWARE_*` graph/CAS configuration; no writes, job execution, or draft
+  creation)
 - expose read-only lifecycle task lineage as `registry.list_tasks` and
   `registry.get_task` over the shared registry core (newest-first filters and
   task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;
@@ -185,8 +189,8 @@ Primary purpose:
 - hold the canonical internal registry domain/application layer and storage seams for:
   - graph metadata
   - bounded read-only graph subgraph projection shared by API and MCP
-    (`root_urn`, depth 1..5; operator-only webhook/usage-feedback entities
-    excluded)
+    (`root_urn`, depth 1..5; operator-only webhook/usage-feedback/TUF
+    client-state entities excluded)
   - content-addressed artifacts
   - ingestion logic
 
@@ -239,14 +243,15 @@ Current responsibilities:
   - provenance traversal and audit replay (`GET .../versions/:v/provenance`)
 - expose the first time-aware management-plane operations:
   - list commits/refs/tags/workspaces/manifests/retention roots/gc jobs
-  - read commit/ref/tag/workspace navigation details
+  - read commit/ref/tag/workspace navigation details with optional temporal visibility filters
+  - read artifact manifest details (blobs and including commits) and GC job details (linked retention roots and plan-only execution state)
   - resolve commit-attached manifests and blobs
-  - filter refs/tags/workspaces by target/base commit
-  - apply `valid_at` and `transaction_as_of` query operators over commit-backed time-aware reads
+  - filter refs/tags/workspaces by target/base commit and first-class pointer temporal metadata (`transaction_time`/`valid_from`/`valid_to`)
+  - apply `valid_at` and `transaction_as_of` query operators over pointer metadata and commit-backed time-aware reads
   - analyze retention-root reachability across commit ancestry and artifact manifests
   - preview read-only GC planning sets and blockers from a retention root
   - create and execute durable, non-destructive GC jobs (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`)
-  - create draft workspace from ref
+  - create draft workspace from ref (optional pointer temporal metadata fields)
 - expose the current trust/transparency management-plane operations:
   - trusted public-key create/read/revoke flows with rotation policy
     (algorithm/window validation, supersession chains, rotation evidence),
@@ -259,7 +264,7 @@ Current responsibilities:
   - transparency verification and timeline inspection
 - expose the semantic-governance management-plane operations:
   - policy packages — legacy JSON and authored W3C SHACL Turtle (`/v1/policy-packages`)
-  - dual ontology packages (`/v1/ontology-packages`) with immutable supersession lineage and atomic per-version claims, plus operator-approved current declarations (`/v1/ontology-current`) with immutable CAS history and a compare-and-swap head per kind, plus read-only advisory structural drift against an exact target or operator-current (`/v1/ontology-drift/{baseOntologyVersion}`) and bounded exact-evidence inspection queues for certified or opt-in deprecated versions (`/v1/recertification/ontology-impact`) and an operator-selected exact published or deprecated validation report compared for the requested `skill_area` or `registry_shape` ontology (`/v1/recertification/published-ontology-impact`)
+  - dual ontology packages (`/v1/ontology-packages`) with immutable supersession lineage and atomic per-version claims, plus operator-approved current declarations (`/v1/ontology-current`) with immutable CAS history and a compare-and-swap head per kind (accepted current-head declarations also auto-create or confirm a deterministic planned non-destructive ontology-impact revalidation job, returned as `auto_revalidation_job`), plus read-only advisory structural drift against an exact target or operator-current (`/v1/ontology-drift/{baseOntologyVersion}`) and bounded exact-evidence inspection queues for certified or opt-in deprecated versions (`/v1/recertification/ontology-impact`) and an operator-selected exact published or deprecated validation report compared for the requested `skill_area` or `registry_shape` ontology (`/v1/recertification/published-ontology-impact`)
   - semantic compiler ingestion (`POST /v1/compile/skill`)
   - de facto vocabulary queue (`/v1/de-facto-terms*`)
   - human review (`POST .../versions/:v/review`, `GET /v1/reviews/pending`)
@@ -355,15 +360,17 @@ Current responsibilities:
   other selections; no create, execute, or draft controls; manifest/retention
   root/GC planning reads are on `/retention`
 - anonymous read-only retention and GC planning page at `/retention` over
-  `GET /v1/time-aware/manifests`, `/retention-roots`,
+  `GET /v1/time-aware/manifests`, `/manifests/{manifestId}`, `/retention-roots`,
   `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
-  and `/gc-jobs`: lists manifests/roots/GC jobs with inspect-plan links;
-  optional `valid_at`/`transaction_as_of` (ISO-like ≤100) and `root_id` (≤500)
-  validated locally with 400 and no API call on invalid input; renders root
-  reachability analysis and GC plan preview (protected/candidate items,
-  reasons, blockers) with empty states and clear links preserving temporal
-  filters; root/list failures fail soft with joined/deduped errors and 5xx
-  precedence; no GC job creation/execution, deletion, or draft controls
+  `/gc-jobs`, and `/gc-jobs/{jobId}`: lists manifests/roots/GC jobs with
+  inspect links plus exact manifest detail (blobs and including commits) and GC
+  job detail (linked retention roots and plan-only execution state); optional
+  `valid_at`/`transaction_as_of` (ISO-like ≤100) and
+  `root_id`/`manifest_id`/`gc_job_id` (≤500) validated locally with 400 and no
+  API call on invalid input; renders root reachability analysis and GC plan
+  preview with empty states and clear links preserving other selections;
+  failures fail soft with joined/deduped errors and 5xx precedence; no GC job
+  creation/execution, deletion, or draft controls
 - anonymous read-only usage signal and reliability feedback page at `/usage`
   over `GET /v1/usage-signals` and `GET /v1/usage-feedback`: optional exact
   `publication_urn` (≤500) or `artifact_sha256` (64 hex) target plus optional

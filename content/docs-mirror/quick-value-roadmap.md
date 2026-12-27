@@ -43,8 +43,8 @@ Today the project also provides:
 - lifecycle actions for skill versions
 - graph exploration and Fuseki query shortcuts
 - authenticated read-only signed-webhook inspection (`GET /v1/webhook-subscriptions`, `/v1/webhook-subscriptions/{subscription_id}`, `/v1/webhook-subscriptions/{subscription_id}/deliveries`) exposed through TS/Python SDK (`listWebhookSubscriptions`/`list_webhook_subscriptions`, `getWebhookSubscription`/`get_webhook_subscription`, `listWebhookDeliveries`/`list_webhook_deliveries`), CLI `registry-operator webhooks list|get|deliveries --api-token <token>`, and the read-only authenticated webapp page `/webhooks` (GET-only pagination, no signing secret returned, missing subscriptions fail with `WEBHOOK_SUBSCRIPTION_NOT_FOUND`, no MCP webhook tools or mutation/replay commands exposed; anonymous visitors get a sign-in notice with no API call)
-- read-only time-aware navigation and planning inspection (temporal `valid_at`/`transaction_as_of` filters over commits/refs/tags/workspaces, commit/ref/tag/workspace details, manifest/retention-root/GC-job lists, retention-root reachability analysis, and GC plan preview) exposed via API `GET /v1/time-aware/*`, TS/Python SDK time-aware read methods, MCP `registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`, CLI `registry-operator time-aware ...`, and the anonymous read-only webapp pages `/time-aware` (commits/refs/tags/workspaces lists and exact details) and `/retention` (manifests, retention roots, root reachability analysis, GC plan preview, and GC job summaries) (GET-only; local temporal/identifier validation with 400 and no API call on invalid input; fail-soft sections); missing entities fail explicitly, MCP mirrors the API `TIME_AWARE_*` graph/CAS configuration, and no create/execute/delete/draft writes are exposed
-- bounded read-only graph subgraph inspection (`GET /v1/graph/subgraph` with `root_urn` and optional depth 1..5 default 3) shared by API, MCP (`registry.get_graph_subgraph`), TS/Python SDK (`getGraphSubgraph`/`get_graph_subgraph`), and CLI (`registry-operator graph subgraph`); deterministic sorted nodes/edges, operator-only webhook configuration/delivery and usage-feedback entities excluded, missing or operator-only roots fail with `GRAPH_ROOT_NOT_FOUND`, and no writes are exposed
+- read-only time-aware navigation and planning inspection (temporal `valid_at`/`transaction_as_of` filters over commits/refs/tags/workspaces and first-class pointer temporal metadata, commit/ref/tag/workspace details with optional temporal visibility filters, manifest/retention-root/GC-job lists plus manifest detail with blobs/including commits and GC job detail with linked retention roots and plan-only execution state, retention-root reachability analysis, and GC plan preview) exposed via API `GET /v1/time-aware/*`, TS/Python SDK time-aware read methods, MCP `registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/`get_artifact_manifest`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`/`get_gc_job`, CLI `registry-operator time-aware ...`, and the anonymous read-only webapp pages `/time-aware` (commits/refs/tags/workspaces lists and exact details) and `/retention` (manifests, exact manifest/GC job details, retention roots, root reachability analysis, GC plan preview, and GC job summaries) (GET-only; local temporal/identifier validation with 400 and no API call on invalid input; fail-soft sections); missing entities fail explicitly, MCP mirrors the API `TIME_AWARE_*` graph/CAS configuration, and no create/execute/delete/draft writes are exposed
+- bounded read-only graph subgraph inspection (`GET /v1/graph/subgraph` with `root_urn` and optional depth 1..5 default 3) shared by API, MCP (`registry.get_graph_subgraph`), TS/Python SDK (`getGraphSubgraph`/`get_graph_subgraph`), and CLI (`registry-operator graph subgraph`); deterministic sorted nodes/edges, operator-only webhook configuration/delivery, usage-feedback, and TUF client-state custody entities excluded, missing or operator-only roots fail with `GRAPH_ROOT_NOT_FOUND`, and no writes are exposed
 
 Human value:
 - operators can inspect and manage registry metadata without only using curl or raw Fuseki
@@ -346,15 +346,23 @@ client state persistence (SDK `createTufClientState`/`parseTufClientState`/
 `serializeTufClientState`/`tufClientStatePreviousInputs` and Python
 equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
 `fetch-target`/`fetch-targets`; caller-managed local state, structural
-validation only, atomic write only on success), and offline client-state
+validation only, atomic write only on success), offline client-state
 re-authentication against a pinned root (SDK `verifyTufClientState`/
-`verify_tuf_client_state`, CLI `verify tuf-client-state`). TUF writes remain
-API-only. Raw reads re-hash exact bytes locally and fail closed without a
-matching `Content-Digest`. Existing `PUBLIC_KEY` and publication verification
-semantics are unchanged. Remote authenticated client state custody,
-a complete install/update client protocol, online timestamp scheduling,
-automatic/unattended pruning or deletion, crash-atomic multi-file prune
-transactions, and full updater interoperability remain follow-up work.
+`verify_tuf_client_state`, CLI `verify tuf-client-state`), and authenticated
+owner-scoped client-state custody (`GET|PUT|DELETE /v1/tuf-client-state/{repositoryId}`
+plus SDK `getTufClientState`/`putTufClientState`/`deleteTufClientState` and
+Python equivalents, CLI `tuf client-state get|put|clear` and `--remote-state`
+on sync/fetch/refresh; revisioned CAS-backed pointer storage, 1 MiB canonical /
+2 MiB raw-body cap, clear tombstones, optimistic concurrency; not a
+cryptographic authenticator, and snapshot bytes live in the shared
+public-by-digest CAS so custody is not a secret store). TUF
+repository-metadata writes remain API-only. Raw
+reads re-hash exact bytes locally and fail closed without a matching
+`Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
+are unchanged. A complete install/update client protocol, online timestamp
+scheduling, automatic/unattended pruning or deletion, crash-atomic multi-file
+prune transactions, and full updater
+interoperability remain follow-up work.
 See `docs/tuf-metadata.md`.
 
 ## Opt-in automatic recertification jobs (delivered)
@@ -376,8 +384,31 @@ author, and a durable `planned -> running` claim (revisioned CAS, with an
 atomic legacy claim node) prevents concurrent execute calls from double
 renewing. Job idempotency includes mode and creator, completed jobs record
 `execution_mode` and execution evidence, and `/v1/revalidation-jobs` writes
-require the `revalidation:write` scope. Automatic ontology-change-driven
-recertification triggers remain deferred.
+require the `revalidation:write` scope. Revalidation jobs also accept
+`scope: "ontology_impact"` with required `ontology_kind` (`skill_area` or
+`registry_shape`) and optional `base_ontology_version`: execution selects only
+lifecycle-certified exact `drift_detected` rows from the operator-current
+ontology impact query, preserves impact ordering while enforcing namespace
+authority/mode eligibility before the limit (namespace scoping also applies
+before impact budget charging), pins each recertified row's existing bound
+ontology so evidence fingerprints persist without rebinding ontology or
+clearing drift, records
+current declaration/ontology evidence and per-result drift metadata, and fails
+closed (releasing the planned claim) when impact is unevaluated, too large, or
+changes across pages. Accepted current-head ontology declarations automatically
+create or confirm a deterministic planned non-destructive ontology-impact job
+for their kind (`origin: "ontology_current_declaration"`, `source_declaration_*`
+properties, response `auto_revalidation_job`; idempotent replay repairs a
+missing job, while clears and non-current replays create none); `ontology-impact-`
+job IDs are reserved for these automatic jobs and conflicts fail explicitly
+without overwrite; execution is explicit or via the bounded
+`POST /v1/revalidation-jobs/drain-planned-ontology-impact` drain (opt-in
+`revalidation.executePlannedOntologyImpact` / Cloudflare
+`REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT` scheduled runner flag, default
+false), which executes only current-head planned automatic `revalidate` jobs,
+skips stale/recertify/concurrent-conflict jobs, fails closed on invalid current
+posture, and requires full configured namespace span under namespace
+enforcement; opt-in `mode: "recertify"` jobs remain explicit API writes.
 
 ## Exact ontology-version certification gate (delivered)
 
@@ -387,10 +418,12 @@ validate the publication. The gate is certify-only in hints, rejects a
 different certification-time ontology rebind, and records package URN plus
 package and semantic digests in certification evidence. Existing policies and
 ontology rebinding behavior remain unchanged when the field is absent.
-Automatic ontology-change-driven recertification remains follow-up work
-(opt-in scheduled recertification jobs are delivered separately above);
-immutable supersession lineage, operator-approved currency declarations, and
-advisory drift analysis are delivered separately below.
+Automatic creation of a planned non-destructive ontology-impact job on an
+accepted current-head ontology declaration and the opt-in bounded scheduled
+drain of those current-head revalidate jobs are delivered above (explicit
+recertify remains opt-in); immutable supersession lineage,
+operator-approved currency declarations, and advisory drift analysis are
+delivered separately below.
 
 ## Immutable ontology supersession lineage (delivered)
 
@@ -429,8 +462,11 @@ The endpoint writes nothing, scores nothing, and changes no validation,
 certification, trust, or publication behavior. The read-only MCP tool
 `registry.get_ontology_drift` and the typed SDK methods (`getOntologyDrift` in
 TypeScript, `get_ontology_drift` in Python) expose the same advisory
-comparison. Automatic ontology-change-driven recertification remains deferred
-(opt-in scheduled recertification jobs are delivered separately).
+comparison. Accepted current-head declarations automatically create a
+deterministic planned non-destructive ontology-impact revalidation job
+(executed explicitly or by the opt-in bounded scheduled current-head drain;
+opt-in recertification jobs remain explicit and opt-in scheduled
+recertification jobs are delivered separately).
 
 ## Advisory ontology recertification impact (delivered)
 
@@ -495,9 +531,11 @@ and `expiring_within_days` filters (validated locally, forwarded to the API,
 no writes). The authenticated MCP tool `registry.get_attention` exposes the
 same read-only fail-soft inbox and filters through the shared registry-core
 aggregation (no writes, gates, or automatic recertification/certification/
-validation). Automatic ontology-change-driven recertification remains deferred
-(opt-in scheduled recertification jobs are delivered separately), and
-corpus-wide latest-report inference remains deferred.
+validation). Accepted current-head ontology declarations automatically create a
+deterministic planned non-destructive ontology-impact revalidation job
+(executed explicitly or by the opt-in bounded scheduled current-head drain),
+while automatic recertification and corpus-wide latest-report inference remain
+deferred (opt-in scheduled recertification jobs are delivered separately).
 
 ## Advisory published validation-report impact (delivered)
 

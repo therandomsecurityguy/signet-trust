@@ -7,7 +7,7 @@
 //
 // Defaults to ../signet relative to this repository.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, copyFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, copyFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,6 +24,9 @@ if (!existsSync(source)) {
 }
 
 const dest = join(here, "content", "docs-mirror");
+// Replace the committed snapshot wholesale so renamed/removed upstream docs do
+// not linger in the mirror or the built site.
+rmSync(dest, { recursive: true, force: true });
 mkdirSync(dest, { recursive: true });
 
 // Top-level markdown files, runbooks, and the policy template library.

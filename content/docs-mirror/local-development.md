@@ -367,8 +367,8 @@ Current browser operator path:
 3. Register agents or skills, or open a skill detail page to create drafts and run lifecycle actions
 
 ### Fresh-install bootstrap path
-For the blessed first-user walkthrough, use:
-- `docs/blessed-demo-path.md`
+For the recommended first-user walkthrough, use:
+- `docs/recommended-demo-path.md`
 
 For a clean local bootstrap focused on registry discovery/load:
 1. `cd signet/infra && make up`
@@ -397,7 +397,7 @@ Planned operator surface:
 - `client/registry-cli`
 - current commands already cover local reset/up/down, API-key creation, lifecycle-aware skill seeding, agent seeding, and MCP verification
 
-Current blessed bootstrap command:
+Current recommended bootstrap command:
 
 ```bash
 cd signet/client/registry-cli
