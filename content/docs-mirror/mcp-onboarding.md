@@ -130,6 +130,12 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.get_gc_job` — read-only GC job detail for `job_id`: job summary
   (status/plan-only execution evidence) plus linked retention-root summaries;
   missing jobs return `GC_JOB_NOT_FOUND`; no writes, job creation, or execution
+- `registry.list_gc_job_executions` — read-only version-sorted immutable GC
+  job execution history for `job_id` (current job summary and
+  `execution_version` plus per-execution operation/author/counts/per-root
+  summaries; missing jobs return `GC_JOB_NOT_FOUND`); GC replanning is an
+  API-only write (`POST /v1/time-aware/gc-jobs/{jobId}/replan`,
+  `time-aware:write`); no writes, execution, or physical deletion
 
 Time-aware tools mirror the API `TIME_AWARE_*` graph/CAS configuration
 (`TIME_AWARE_GRAPH_BACKEND`, `TIME_AWARE_GRAPH_STATE_FILE`,
@@ -137,7 +143,7 @@ Time-aware tools mirror the API `TIME_AWARE_*` graph/CAS configuration
 time-aware state as the API (shared state file/SPARQL) or reads will see an
 empty store. Creation, draft-workspace (whose optional body fields include
 `transaction_time`/`valid_from`/`valid_to`), workspace-lifecycle transition,
-ref-move, and GC-execution routes remain API-only.
+ref-move, GC-execution, and GC-replan routes remain API-only.
 
 - `registry.verify_publication` — verify a published version before use (envelope
   digests, frozen-envelope artifact, detached signatures, transparency proofs)
