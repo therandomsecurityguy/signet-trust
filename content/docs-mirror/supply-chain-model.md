@@ -332,7 +332,10 @@ Honest boundaries:
   `refresh_tuf_client`; root update → per-root reissued/auto-fetched mirrors
   verification across multi-root chains → metadata sync → new state under one
   shared fetch-attempt timeout, atomic CLI
-  root/mirrors-output/metadata/state writes), bounded verified metadata
+  root/mirrors-output/metadata/state writes), bounded client update
+  orchestration (`registry-operator tuf update`, `updateTufClient`/
+  `update_tuf_client`; refresh + verified target batch reusing refreshed
+  metadata + install-state merge under one shared timeout), bounded verified metadata
   bundle sync
   (`registry-operator tuf sync-metadata`, `fetchTufVerifiedMetadata`/
   `fetch_tuf_verified_metadata`), bounded verified target fetch
@@ -381,11 +384,12 @@ Honest boundaries:
   state, structural validation only, atomic write only on success),
   authenticated owner-scoped client-state custody (`GET|PUT|DELETE
   /v1/tuf-client-state/{repositoryId}` plus SDK methods and CLI `tuf
-  client-state get|put|clear` / `--remote-state` on sync/fetch/refresh;
+  client-state get|put|clear` / `--remote-state` on sync/fetch/refresh/update;
   revisioned CAS-backed pointer storage on the API, no cryptographic state
   authentication, snapshot bytes in the shared public-by-digest CAS so not
   secret storage). It does not replace `PUBLIC_KEY` or existing publication
-  verification. A complete install/update protocol, online timestamp
+  verification. A complete install/update protocol beyond bounded refresh +
+  target-batch update orchestration, online timestamp
   scheduling, automatic/unattended pruning or deletion, crash-atomic
   multi-file prune transactions, and `python-tuf`/`go-tuf` updater
   interoperability remain proposed; see
