@@ -497,6 +497,7 @@ The first time-aware slice is implemented inside the canonical internal core.
 Current platform objects:
 - `COMMIT`
 - `REF`
+- `POINTER_HISTORY`
 - `TAG`
 - `WORKSPACE`
 - `ARTIFACT_BLOB`
@@ -508,7 +509,9 @@ Current interpretation:
 - `Commit`
   - immutable semantic state transition
 - `Ref`
-  - mutable pointer to a commit with optional `transaction_time`/`valid_from`/`valid_to` temporal metadata
+  - versioned mutable pointer to a commit with optional `transaction_time`/`valid_from`/`valid_to` temporal metadata; moves increment `pointer_version`, replace the target edge, and append immutable `POINTER_HISTORY` snapshots (`sg:hasPointerHistory`)
+- `PointerHistory`
+  - immutable versioned snapshot of a ref target (`operation` create/move/baseline, previous/target commit URNs, author, recorded_at, temporal metadata)
 - `Tag`
   - immutable named pointer to a commit with optional temporal metadata
 - `Workspace`
@@ -535,7 +538,7 @@ Current history/navigation layer:
 
 Current management-plane read surface now includes:
 - list summaries for commits/refs/tags/workspaces/manifests/retention roots/gc jobs
-- read-only MCP (`registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/`get_artifact_manifest`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`/`get_gc_job`), TS/Python SDK, and CLI (`registry-operator time-aware ...`) parity over these GETs, with MCP mirroring the API `TIME_AWARE_*` graph/CAS configuration and no create/execute/draft writes on those surfaces
+- read-only MCP (`registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_ref_history`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/`get_artifact_manifest`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`/`get_gc_job`), TS/Python SDK, and CLI (`registry-operator time-aware ...`) parity over these GETs, with MCP mirroring the API `TIME_AWARE_*` graph/CAS configuration and no create/execute/draft writes on those surfaces (ref moves are API-only `POST /v1/time-aware/refs/{refName}/move` writes)
 - commit/ref/tag/workspace detail reads with resolved graph edges and optional temporal visibility filters
 - manifest detail reads with contained blobs and including commits, and GC job detail reads with linked retention roots (durable plan-only execution evidence)
 - commit artifact details through `COMMIT -> ARTIFACT_MANIFEST -> ARTIFACT_BLOB`
@@ -546,6 +549,7 @@ Current management-plane read surface now includes:
   - `transaction_time`
   - `valid_from`
   - `valid_to`
+- ref pointer moves with optimistic `expected_version` and append-only `POINTER_HISTORY` snapshots (`POST /v1/time-aware/refs/{refName}/move`), plus read-only version-sorted ref history reads (`GET /v1/time-aware/refs/{refName}/history`, MCP `registry.list_ref_history`, SDK/Python `getRefHistory`/`get_ref_history`, CLI `time-aware refs history`, webapp `/time-aware` history panel)
 - draft workspace creation from a ref
 
 Current temporal query semantics:
@@ -577,7 +581,7 @@ Current limitation:
 - move duplicated agent/skill semantics out of public planes and into shared logic rooted in `service/registry`
 - evolve read-only GC planning into governed GC jobs and eventually controlled purge workflows
 - expose manifest-first navigation and commit creation/write semantics through a broader public time-aware management surface
-- expand temporal semantics beyond immutable pointer windows into mutable pointer history/versioning and richer workspace lifecycle time models when the domain is ready
+- expand temporal semantics into richer workspace lifecycle time models when the domain is ready (mutable ref pointer versioning/history is implemented)
 
 ### Related docs
 - `docs/service-map.md`

@@ -87,6 +87,12 @@ All tools are read-only. The canonical list is the source of truth
   `commit_urn` and temporal filters over pointer metadata and target commit
   visibility) and ref detail for `ref_name` (optional temporal filters) with
   target commit and parents; missing refs return `REF_NOT_FOUND`; no writes
+- `registry.list_ref_history` — read-only version-sorted append-only ref
+  pointer history for `ref_name` (current ref summary and `pointer_version`
+  plus version-ascending `history` snapshots; optional temporal filters over
+  snapshot metadata and target commit visibility; missing refs return
+  `REF_NOT_FOUND`); ref moves are API-only writes (`POST
+  /v1/time-aware/refs/{refName}/move`, `time-aware:write`); no writes
 - `registry.list_tags` / `registry.get_tag` — read-only tag summaries (optional
   `commit_urn` and temporal filters over pointer metadata and target commit
   visibility) and tag detail for `tag_name` (optional temporal filters) with

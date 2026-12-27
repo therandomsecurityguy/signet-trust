@@ -1954,6 +1954,8 @@ it never changes claim metadata, trust, certification, or read gates.
 | GET | `/v1/time-aware/commits/{commitId}` | Get commit |
 | GET | `/v1/time-aware/refs` | List refs |
 | GET | `/v1/time-aware/refs/{refName}` | Get ref |
+| GET | `/v1/time-aware/refs/{refName}/history` | Read version-sorted append-only ref pointer history |
+| POST | `/v1/time-aware/refs/{refName}/move` | Move a ref to a commit with optimistic version + append-only history (`time-aware:write`) |
 | GET | `/v1/time-aware/tags` | List tags |
 | GET | `/v1/time-aware/tags/{tagName}` | Get tag |
 | GET | `/v1/time-aware/workspaces` | List workspaces |
@@ -1984,6 +1986,44 @@ commit parents by the query); commit-detail linked pointers, retention-root
 analyses, and GC plan blockers honor pointer temporal metadata as well.
 Existing objects without temporal fields keep their prior behavior.
 
+Refs are movable versioned pointers (`POST /v1/time-aware/refs/{refName}/move`,
+requires authentication and `time-aware:write`, audited): the body is
+`{ commit_urn, author, expected_version, transaction_time?, valid_from?,
+valid_to? }`. The target commit must exist (`404
+REF_TARGET_COMMIT_NOT_FOUND`), the ref must exist (`404 REF_NOT_FOUND`),
+temporal metadata is validated (`400 TIME_AWARE_TEMPORAL_INVALID`), and
+`expected_version` must match the current `pointer_version` (`409
+REF_MOVE_CONFLICT`; legacy refs without `pointer_version` are version 1). A
+successful move increments `pointer_version`, replaces the ref node's
+`author`/`updated_at`/temporal window and the `sg:pointsToCommit` edge target
+with the new commit, and appends an immutable `POINTER_HISTORY` snapshot node
+(`urn:sg:pointer-history:ref:<encoded-ref-name>:v<version>`, linked from the ref
+via `sg:hasPointerHistory`) recording `pointer_kind`, `pointer_urn`,
+`pointer_name`, `pointer_version`, `operation` (`create`/`move`/`baseline`),
+`previous_target_urn`, `target_commit_urn`, `author`, `recorded_at`, and the
+snapshot temporal fields. Ref node advancement is a conditional compare-and-swap on the exact prior
+node properties, and target/history edge linking reconciles to the current
+`pointer_version` in a bounded loop, so a stale or concurrent request cannot
+roll back a newer move. Replaying the same move with the previous
+`expected_version` after the pointer advanced is idempotent (`200`, `moved:
+false`) and repairs partial edge linking; replaying it after a newer move has
+advanced the pointer fails 409 `REF_MOVE_CONFLICT`, as does a stale
+`expected_version` or conflicting transition. Edge replacement/reconciliation
+is idempotent-convergent rather than a single graph transaction. Legacy refs
+without history return an empty `history` until their first move; moving a
+legacy ref that has a current target commit records (or validates and
+re-links) a `baseline` v1 snapshot, rejecting a conflicting existing baseline
+with 409 `REF_MOVE_CONFLICT`.
+Response: `{ ref, pointer_version, moved, history_entry }`. Tags remain
+immutable; richer workspace lifecycle time models remain future work.
+
+`GET /v1/time-aware/refs/{refName}/history` is anonymous/read-only and returns
+`{ ref, pointer_version, history }` sorted by `pointer_version` ascending
+(`404 REF_NOT_FOUND` for a missing ref). Optional `valid_at`/
+`transaction_as_of` filters apply to each history snapshot's temporal metadata
+and target-commit visibility; the current ref summary is returned even when its
+own current window is outside the query.
+
 Manifest and GC job detail reads are deterministic and read-only:
 `GET /v1/time-aware/manifests/{manifestId}` returns `{ manifest, blobs,
 included_by_commits }` where blobs are resolved from `sg:containsBlob` and
@@ -1995,13 +2035,14 @@ returns 404 `GC_JOB_NOT_FOUND`). GC job properties include durable `planned` /
 `completed` state and `plan_only` execution evidence without executing or
 deleting anything.
 
-The time-aware read GETs listed above (`/commits`, `/refs`, `/tags`,
-`/workspaces`, `/manifests`, `/manifests/{manifestId}`, `/retention-roots`,
+The time-aware read GETs listed above (`/commits`, `/refs`,
+`/refs/{refName}/history`, `/tags`, `/workspaces`, `/manifests`,
+`/manifests/{manifestId}`, `/retention-roots`,
 `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
 `/gc-jobs`, and `/gc-jobs/{jobId}`) are exposed read-only through MCP
 `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
-`registry.get_ref`, `registry.list_tags`, `registry.get_tag`,
-`registry.list_workspaces`, `registry.get_workspace`,
+`registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`,
+`registry.get_tag`, `registry.list_workspaces`, `registry.get_workspace`,
 `registry.list_artifact_manifests`, `registry.get_artifact_manifest`,
 `registry.list_retention_roots`, `registry.analyze_retention_root`,
 `registry.preview_gc_plan`, `registry.list_gc_jobs`, and
@@ -2013,12 +2054,14 @@ return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
 `ARTIFACT_MANIFEST_NOT_FOUND`, or `GC_JOB_NOT_FOUND`; MCP mirrors the API
 `TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
 or draft creation), TS/Python SDK time-aware read methods (including
-`getArtifactManifest`/`get_artifact_manifest` and `getGcJob`/`get_gc_job`),
-anonymous CLI `registry-operator time-aware ...` subcommands (including
+`getRefHistory`/`get_ref_history`, `getArtifactManifest`/`get_artifact_manifest`
+and `getGcJob`/`get_gc_job`), anonymous CLI `registry-operator time-aware ...`
+subcommands (including `refs history --ref-name <name>`,
 `manifests get --manifest-id <id>` and `gc-jobs get --job-id <id>`), and the
 anonymous read-only webapp page `/time-aware` (GET-only
-commits/refs/tags/workspaces lists and exact detail records; temporal filters
-are forwarded to commit/ref/tag/workspace detail reads; local validation for
+commits/refs/tags/workspaces lists and exact detail records, including the
+version-sorted ref pointer history panel; temporal filters are forwarded to
+commit/ref/tag/workspace detail reads; local validation for
 `valid_at`/`transaction_as_of` ISO-like ≤100 and
 `commit_urn`/`base_commit_urn`/`commit_id`/`ref_name`/`tag_name`/
 `workspace_id` ≤500 with 400 and no API call on invalid input; fail-soft
@@ -2065,6 +2108,8 @@ Common codes:
 - `REVALIDATION_JOB_ID_RESERVED` — manual revalidation job uses the reserved automatic `ontology-impact-` prefix (400; direct core calls; API schema returns `VALIDATION_ERROR`)
 - `ONTOLOGY_IMPACT_NOT_EVALUATED` — ontology-impact job execution could not evaluate or pin a stable current impact snapshot (409; claim released back to planned)
 - `TIME_AWARE_TEMPORAL_INVALID` — invalid time-aware pointer temporal metadata content/size or window (400; wrong JSON types remain `VALIDATION_ERROR`)
+- `REF_MOVE_CONFLICT` — ref move `expected_version` mismatch, concurrent advance, conflicting history transition, or conflicting legacy baseline (409)
+- `REF_TARGET_COMMIT_NOT_FOUND` — ref move target commit does not exist (404)
 - `AUTH_UNAUTHENTICATED` — missing/invalid bearer token (401)
 - `AUTH_FORBIDDEN` — authenticated but not allowed (403)
 - `*_NOT_FOUND` — entity not found (404)
