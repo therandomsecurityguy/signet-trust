@@ -133,7 +133,8 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.list_gc_job_executions` — read-only version-sorted immutable GC
   job execution history for `job_id` (current job summary and
   `execution_version` plus per-execution operation/author/counts/per-root
-  summaries; missing jobs return `GC_JOB_NOT_FOUND`); GC replanning is an
+  summaries; missing jobs return `GC_JOB_NOT_FOUND`, corrupted job/execution
+  state fails closed with `GC_JOB_EXECUTION_CONFLICT`); GC replanning is an
   API-only write (`POST /v1/time-aware/gc-jobs/{jobId}/replan`,
   `time-aware:write`); no writes, execution, or physical deletion
 
