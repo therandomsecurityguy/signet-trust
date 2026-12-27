@@ -111,7 +111,8 @@ Current responsibilities:
   `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
   `registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`, `registry.get_tag`,
   `registry.list_workspaces`, `registry.get_workspace`,
-  `registry.list_artifact_manifests`, `registry.get_artifact_manifest`,
+  `registry.list_workspace_history`, `registry.list_artifact_manifests`,
+  `registry.get_artifact_manifest`,
   `registry.list_retention_roots`, `registry.analyze_retention_root`,
   `registry.preview_gc_plan`, `registry.list_gc_jobs`, and
   `registry.get_gc_job` over the canonical internal time-aware core
@@ -248,6 +249,7 @@ Current responsibilities:
   - resolve commit-attached manifests and blobs
   - filter refs/tags/workspaces by target/base commit and first-class pointer temporal metadata (`transaction_time`/`valid_from`/`valid_to`)
   - move ref pointers with optimistic `expected_version` + append-only `POINTER_HISTORY` snapshots (`POST /v1/time-aware/refs/{refName}/move`) and read version-sorted ref pointer history (`GET /v1/time-aware/refs/{refName}/history`)
+  - transition workspace lifecycle status (`active`/`promoted`/`abandoned`) with optimistic `expected_version` + append-only `POINTER_HISTORY` snapshots (`POST /v1/time-aware/workspaces/{workspaceId}/transition`) and read version-sorted workspace lifecycle history (`GET /v1/time-aware/workspaces/{workspaceId}/history`); GC plan blockers exclude explicit terminal `promoted`/`abandoned` workspaces (legacy/unknown statuses still block fail-safe)
   - apply `valid_at` and `transaction_as_of` query operators over pointer metadata and commit-backed time-aware reads
   - analyze retention-root reachability across commit ancestry and artifact manifests
   - preview read-only GC planning sets and blockers from a retention root
@@ -351,12 +353,14 @@ Current responsibilities:
 - anonymous read-only time-aware navigation page at `/time-aware` over
   `GET /v1/time-aware/commits`, `/commits/{commitId}`, `/refs`,
   `/refs/{refName}`, `/refs/{refName}/history`, `/tags`, `/tags/{tagName}`,
-  `/workspaces`, and `/workspaces/{workspaceId}`: optional `valid_at`/`transaction_as_of`
+  `/workspaces`, `/workspaces/{workspaceId}`, and
+  `/workspaces/{workspaceId}/history`: optional `valid_at`/`transaction_as_of`
   temporal filters (ISO-like ≤100) and `commit_urn`/`base_commit_urn` list
   filters, plus optional exact detail selections `commit_id`/`ref_name`/
   `tag_name`/`workspace_id` (≤500) validated locally with 400 and no API call
   on invalid input; renders list summaries with inspect links, commit/ref/
-  tag/workspace detail sections, and the selected ref's pointer history panel;
+  tag/workspace detail sections, the selected ref's pointer history panel, and
+  the selected workspace's lifecycle history panel;
   failures fail soft per section; missing selections retain lists and
   successful selections; clear links preserve other selections; no create,
   execute, move, or draft controls; manifest/retention

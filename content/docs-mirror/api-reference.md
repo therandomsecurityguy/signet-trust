@@ -1966,6 +1966,8 @@ it never changes claim metadata, trust, certification, or read gates.
 | GET | `/v1/time-aware/tags/{tagName}` | Get tag |
 | GET | `/v1/time-aware/workspaces` | List workspaces |
 | GET | `/v1/time-aware/workspaces/{workspaceId}` | Get workspace |
+| GET | `/v1/time-aware/workspaces/{workspaceId}/history` | Read version-sorted append-only workspace lifecycle history |
+| POST | `/v1/time-aware/workspaces/{workspaceId}/transition` | Transition workspace lifecycle with optimistic version + append-only history (`time-aware:write`) |
 | GET | `/v1/time-aware/manifests` | List artifact manifests |
 | GET | `/v1/time-aware/manifests/{manifestId}` | Get artifact manifest details (manifest, blobs, including commits) |
 | GET | `/v1/time-aware/retention-roots` | List retention roots |
@@ -2020,8 +2022,39 @@ without history return an empty `history` until their first move; moving a
 legacy ref that has a current target commit records (or validates and
 re-links) a `baseline` v1 snapshot, rejecting a conflicting existing baseline
 with 409 `REF_MOVE_CONFLICT`.
-Response: `{ ref, pointer_version, moved, history_entry }`. Tags remain
-immutable; richer workspace lifecycle time models remain future work.
+Response: `{ ref, pointer_version, moved, history_entry }`.
+
+Workspaces carry an explicit lifecycle status (`active`/`promoted`/`abandoned`)
+and version (`status`, `pointer_version`, defaulting to `active`/1 for legacy
+nodes); new workspaces and drafts record a `create` v1 `POINTER_HISTORY`
+snapshot linked via `sg:hasPointerHistory`. `POST
+/v1/time-aware/workspaces/{workspaceId}/transition` (authenticated
+`time-aware:write`, audited) accepts `{ status, author, expected_version,
+promotion_path?, transaction_time?, valid_from?, valid_to? }`. Only `active`
+can transition (to `promoted` or `abandoned`); terminal states and same-state
+transitions fail 409 `WORKSPACE_LIFECYCLE_CONFLICT`. The endpoint uses
+conditional compare-and-swap on exact prior workspace properties, appends an
+immutable `POINTER_HISTORY` snapshot (`urn:sg:pointer-history:workspace:<encoded-workspace-id>:v<n>`)
+with `previous_status`/`status`, base `target_commit_urn`, resulting
+`promotion_path`, `author`, `recorded_at`, and temporal fields, and replays the
+exact same transition idempotently with the previous `expected_version`
+(`changed: false`). Legacy workspaces without status/version return an empty history and capture a
+`baseline` v1 snapshot on idempotent creation replay or first transition (the
+workspace summary still returns raw properties until transition materializes
+`status`/`pointer_version`); replay validates the full history chain; stale or
+conflicting transitions and missing/corrupted baselines fail 409; missing
+workspaces fail 404
+`WORKSPACE_NOT_FOUND`; invalid temporal values fail 400
+`TIME_AWARE_TEMPORAL_INVALID`. Response: `{ workspace, pointer_version,
+changed, history_entry }`. `GET /v1/time-aware/workspaces/{workspaceId}/history`
+is anonymous/read-only and returns `{ workspace, pointer_version, history }`
+sorted by `pointer_version` ascending with optional `valid_at`/
+`transaction_as_of` filtering of snapshots and base-commit visibility (the
+current workspace summary is returned even when its own current window is
+outside the query). GC plan
+blockers exclude explicit terminal `promoted`/`abandoned` workspaces (legacy
+workspaces without status, and malformed/unknown statuses, still block GC
+fail-safe); closed workspaces remain visible in lists/details/analysis.
 
 `GET /v1/time-aware/refs/{refName}/history` is anonymous/read-only and returns
 `{ ref, pointer_version, history }` sorted by `pointer_version` ascending
@@ -2042,14 +2075,16 @@ returns 404 `GC_JOB_NOT_FOUND`). GC job properties include durable `planned` /
 deleting anything.
 
 The time-aware read GETs listed above (`/commits`, `/refs`,
-`/refs/{refName}/history`, `/tags`, `/workspaces`, `/manifests`,
+`/refs/{refName}/history`, `/tags`, `/workspaces`, `/workspaces/{workspaceId}`,
+`/workspaces/{workspaceId}/history`, `/manifests`,
 `/manifests/{manifestId}`, `/retention-roots`,
 `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
 `/gc-jobs`, and `/gc-jobs/{jobId}`) are exposed read-only through MCP
 `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
 `registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`,
 `registry.get_tag`, `registry.list_workspaces`, `registry.get_workspace`,
-`registry.list_artifact_manifests`, `registry.get_artifact_manifest`,
+`registry.list_workspace_history`, `registry.list_artifact_manifests`,
+`registry.get_artifact_manifest`,
 `registry.list_retention_roots`, `registry.analyze_retention_root`,
 `registry.preview_gc_plan`, `registry.list_gc_jobs`, and
 `registry.get_gc_job` (list, commit/ref/tag/workspace-detail, analysis, and
@@ -2060,14 +2095,15 @@ return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
 `ARTIFACT_MANIFEST_NOT_FOUND`, or `GC_JOB_NOT_FOUND`; MCP mirrors the API
 `TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
 or draft creation), TS/Python SDK time-aware read methods (including
-`getRefHistory`/`get_ref_history`, `getArtifactManifest`/`get_artifact_manifest`
-and `getGcJob`/`get_gc_job`), anonymous CLI `registry-operator time-aware ...`
-subcommands (including `refs history --ref-name <name>`,
+`getRefHistory`/`get_ref_history`, `getWorkspaceHistory`/`get_workspace_history`,
+`getArtifactManifest`/`get_artifact_manifest` and `getGcJob`/`get_gc_job`),
+anonymous CLI `registry-operator time-aware ...` subcommands (including
+`refs history --ref-name <name>`, `workspaces history --workspace-id <id>`,
 `manifests get --manifest-id <id>` and `gc-jobs get --job-id <id>`), and the
 anonymous read-only webapp page `/time-aware` (GET-only
 commits/refs/tags/workspaces lists and exact detail records, including the
-version-sorted ref pointer history panel; temporal filters are forwarded to
-commit/ref/tag/workspace detail reads; local validation for
+version-sorted ref pointer and workspace lifecycle history panels; temporal
+filters are forwarded to commit/ref/tag/workspace detail reads; local validation for
 `valid_at`/`transaction_as_of` ISO-like ≤100 and
 `commit_urn`/`base_commit_urn`/`commit_id`/`ref_name`/`tag_name`/
 `workspace_id` ≤500 with 400 and no API call on invalid input; fail-soft
