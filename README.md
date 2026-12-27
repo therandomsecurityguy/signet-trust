@@ -41,24 +41,23 @@ Page titles, blurbs, and groupings live in `scripts/docs.mjs` (`DOC_GROUPS`).
 
 ## Deploying to Cloudflare
 
-The site deploys git-driven as a **Workers static-assets** project (the
-`wrangler.jsonc` at the repo root carries the build config). Every push to
-`main` runs `npm ci && npm run build` on Cloudflare and serves `dist/` from
-the edge — no manual deploy step.
+The site is a **Cloudflare Workers static-assets** project (`wrangler.jsonc`
+carries the config: build `npm ci && npm run build`, serve `dist/` from the
+edge, 404 handling, pretty trailing-slash URLs).
 
-Setup (done once, from the Cloudflare dashboard):
+Git-driven deploys run through **GitHub Actions**
+(`.github/workflows/deploy.yml`): every push to `main` builds the site and
+runs `npx wrangler deploy` using the `CLOUDFLARE_API_TOKEN` +
+`CLOUDFLARE_ACCOUNT_ID` repository secrets. Set those once (token template:
+**Edit Cloudflare Workers**); the workflow skips the deploy step with a
+notice when the token secret isn't configured.
 
-1. **Workers & Pages → Create → Workers → Import a repository**, pick
-   `therandomsecurityguy/signet-trust`, authorize the Cloudflare GitHub App.
-2. Accept the build settings from `wrangler.jsonc`
-   (`npm ci && npm run build`, deploy via `npx wrangler deploy`).
-3. After the first deploy, add the custom domains under
-   **Settings → Domains & Routes**: `signet-trust.com` and
-   `www.signet-trust.com` (Cloudflare updates the DNS records to point at
-   the Worker).
+Manual deploys from your machine work the same way:
 
-Legacy alternative: direct upload from your machine with
-`npm run build && npm run deploy` (Pages-style `wrangler pages deploy`).
+```bash
+npm run build
+npm run deploy    # npx wrangler deploy
+```
 
 ### What ships with the build
 
