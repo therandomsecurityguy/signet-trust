@@ -9,6 +9,9 @@
     "command": "npm ci && npm run build",
     "watch_dirs": ["scripts", "styles", "content"]
   },
+  // Required by Cloudflare Workers Builds non-production preview builds
+  // (`npx wrangler preview`). This static-assets site needs no preview overrides.
+  "previews": {},
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page",
