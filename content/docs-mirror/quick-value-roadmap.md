@@ -301,7 +301,11 @@ signed length/SHA-256 checks, bounded client refresh across root rotation
 (`refreshTufClient`/`refresh_tuf_client`, `registry-operator tuf refresh`;
 root update → per-root reissued/auto-fetched mirrors verification across
 multi-root chains → metadata sync → new state under one shared fetch-attempt
-timeout, atomic CLI root/mirrors-output/metadata/state writes), bounded multi-target verified fetch and atomic
+timeout, atomic CLI root/mirrors-output/metadata/state writes), bounded
+client update orchestration (`updateTufClient`/`update_tuf_client`,
+`registry-operator tuf update`; refresh + verified target batch reusing
+refreshed metadata + install-state merge under one shared timeout, atomic CLI
+outputs and byte-stripped summary), bounded multi-target verified fetch and atomic
 directory installation (`fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`,
 `registry-operator tuf fetch-targets`; 1..32 unique targets, one metadata
 sync, shared fetch-attempt timeout budget with per-target mirror selection
@@ -352,17 +356,17 @@ re-authentication against a pinned root (SDK `verifyTufClientState`/
 owner-scoped client-state custody (`GET|PUT|DELETE /v1/tuf-client-state/{repositoryId}`
 plus SDK `getTufClientState`/`putTufClientState`/`deleteTufClientState` and
 Python equivalents, CLI `tuf client-state get|put|clear` and `--remote-state`
-on sync/fetch/refresh; revisioned CAS-backed pointer storage, 1 MiB canonical /
+on sync/fetch/refresh/update; revisioned CAS-backed pointer storage, 1 MiB canonical /
 2 MiB raw-body cap, clear tombstones, optimistic concurrency; not a
 cryptographic authenticator, and snapshot bytes live in the shared
 public-by-digest CAS so custody is not a secret store). TUF
 repository-metadata writes remain API-only. Raw
 reads re-hash exact bytes locally and fail closed without a matching
 `Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
-are unchanged. A complete install/update client protocol, online timestamp
-scheduling, automatic/unattended pruning or deletion, crash-atomic multi-file
-prune transactions, and full updater
-interoperability remain follow-up work.
+are unchanged. A complete install/update client protocol beyond bounded
+refresh + target-batch update orchestration, online timestamp scheduling,
+automatic/unattended pruning or deletion, crash-atomic multi-file prune
+transactions, and full updater interoperability remain follow-up work.
 See `docs/tuf-metadata.md`.
 
 ## Opt-in automatic recertification jobs (delivered)
