@@ -395,6 +395,48 @@ readable, and reissuing binds it to the current root.
   separately via the custody API/SDK/CLI; CLI `tuf refresh --remote-state`
   stores it after local outputs commit), and does not schedule timestamps.
 
+- Bounded client update orchestration (`updateTufClient`/`update_tuf_client`
+  and `registry-operator tuf update`): composes bounded client refresh across
+  root rotation with verified target resolution/download and bounded install
+  inventory creation/merge under one shared timeout budget
+  (`timeoutMs`/`timeout_ms`, default 10,000 ms). Target resolution and
+  downloads reuse the verified metadata bundle returned by refresh (no second
+  metadata sync), verify target bytes against signed length/SHA-256 using the
+  final verified root/mirrors context, and use the remaining refresh budget
+  (`TUF_CLIENT_UPDATE_TIMEOUT` when exhausted before target content fetch;
+  refresh failures propagate their stage reasons and skip target fetches).
+  Inputs validate 1..32 unique safe target paths and optional previous install
+  state before network (`TUF_TARGET_PATHS_INVALID` or
+  `TUF_TARGET_PATH_INVALID`, with case-insensitive duplicate paths rejected as
+  `TUF_TARGET_PATHS_INVALID`, `TUF_INSTALL_STATE_INVALID` including case-insensitive existing-path
+  conflicts, 256-entry overflow, and repository mismatch against
+  `repositoryId`/`previousState`); `TUF_CLIENT_UPDATE_INVALID` reports missing
+  refresh context or invalid `timeoutMs`/`timeout_ms`.
+  Results report `valid`, `reason` (`updated` on success), root/previous-root
+  context, `root_updated`, `target_paths`, `refresh` (complete refresh
+  result), `targets` (same verified target entries/documents as
+  `fetchTufVerifiedTargets` with metadata reused), optional `install_state`
+  (created or merged via `createTufInstallState` preserving unrequested
+  entries), `failed_path`/`failed_target_path`, and aggregate `attempts`
+  (refresh attempts plus target fetch attempts without duplicate metadata
+  attempts); target failures retain valid refresh context and omit
+  `install_state`. CLI `tuf update` requires the refresh flags plus 1..32
+  `--target-path` repetitions and accepts optional `--install-state <file>`
+  and `--remote-state --api-token <token>`. Before network it validates
+  target paths and existing previous client/install state (root/repository
+  context) and rejects output/state/install-state/target collisions with
+  input files or each other; target paths and metadata documents are checked
+  for collision with every other output before writing. On success it writes
+  final root (`--root-output`), final verified mirrors (`--mirrors-output`),
+  metadata documents (`--output-dir`), verified logical target files, optional
+  `--state`, and optional merged `--install-state` in one atomic multi-file
+  commit with best-effort rollback; failures log a byte-stripped summary
+  (inline `state`/`install_state` and document bytes removed) and exit
+  non-zero without writing outputs; `install_state_file`/sorted
+  `install_state_targets` appear on success. Remote-state custody writes after
+  local commit (remote write failures remain non-atomic with local outputs,
+  matching refresh). The helper does not schedule timestamps, persist files,
+  prune/delete targets, or claim full TUF updater interoperability.
 - Bounded local client state persistence in TypeScript
   (`createTufClientState`, `serializeTufClientState`, `parseTufClientState`,
   `tufClientStatePreviousInputs`, error code `TUF_CLIENT_STATE_INVALID` via
@@ -482,7 +524,7 @@ readable, and reissuing binds it to the current root.
   graph subgraph projections. The custody endpoints are not exposed through MCP
   or the webapp; the operator CLI exposes `tuf client-state get|put|clear`
   (authenticated `--api-token`) and `--remote-state` on `tuf sync-metadata`,
-  `tuf fetch-target`, `tuf fetch-targets`, and `tuf refresh`. CLI remote-state
+  `tuf fetch-target`, `tuf fetch-targets`, `tuf refresh`, and `tuf update`. CLI remote-state
   reads occur before mirror network (only a `404` carrying
   `TUF_CLIENT_STATE_NOT_FOUND` means no previous state; other 404/API failures
   fail before mirror network), verify
@@ -890,12 +932,14 @@ readable, and reissuing binds it to the current root.
 This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
-- a complete root-rotation/install/update client protocol (full update
-  orchestration beyond bounded refresh) or an online timestamp
+- a complete root-rotation/install/update client protocol beyond the bounded
+  refresh + verified target-batch update orchestration and install-state merge,
+  or an online timestamp
   signer/scheduler (bounded single-resource mirror fetch, bounded verified root
   update chains, bounded client refresh with root rotation + reissued/auto-
-  fetched mirrors + metadata sync + state creation, bounded verified metadata
-  bundle sync, bounded verified single-target and multi-target content fetch,
+  fetched mirrors + metadata sync + state creation, bounded client update
+  orchestration with verified target fetch + install-state merge, bounded
+  verified metadata bundle sync, bounded verified single-target and multi-target content fetch,
   bounded local client state persistence, and bounded target install inventory
   with verification, explicit-target pruning, explicit unrecorded regular-file
   pruning, explicit unrecorded entry pruning (regular files, symlinks, empty
@@ -913,10 +957,12 @@ compatibility. In particular, it does not provide:
   gates, read gates, transparency/witness trust, or trust ranking;
 - a full staged/authenticated update protocol (bounded local client refresh
   across root rotation is implemented via `refreshTufClient`/
-  `refresh_tuf_client` and CLI `tuf refresh`). Authenticated owner-scoped
+  `refresh_tuf_client` and CLI `tuf refresh`, and bounded refresh + target
+  update orchestration via `updateTufClient`/`update_tuf_client` and CLI
+  `tuf update`). Authenticated owner-scoped
   remote client-state custody is implemented through the API, SDK methods, and
   operator CLI (`tuf client-state get|put|clear`, `--remote-state` on
-  sync/fetch/refresh) described above (revisioned CAS-backed storage; not a
+  sync/fetch/refresh/update) described above (revisioned CAS-backed storage; not a
   cryptographic authenticator of the stored state). Bounded local client state persistence
   (including delegated target metadata) is implemented via the SDK state
   helpers and CLI `--state`;
@@ -1757,7 +1803,7 @@ state. Authenticated owner-scoped API/SDK/CLI custody is available (snapshots
 are content-addressed CAS artifacts retrievable by digest, not secret storage),
 and retrieved state remains untrusted until re-authenticated against the pinned
 root. The CLI exposes `tuf client-state get|put|clear` and `--remote-state` on
-sync/fetch/refresh (strict state validation, optimistic concurrency, non-atomic
+sync/fetch/refresh/update (strict state validation, optimistic concurrency, non-atomic
 local-vs-remote commit on remote write failure).
 
 The operator CLI verifies TUF metadata files without network access, fetches
@@ -1846,6 +1892,13 @@ registry-operator tuf refresh \
   --mirrors mirrors.json --root-output root-v2.json \
   --mirrors-output mirrors-v2.json \
   --output-dir ./tuf-metadata --state ./tuf-state.json
+
+registry-operator tuf update \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --root-output root-v2.json \
+  --mirrors-output mirrors-v2.json --output-dir ./tuf-update \
+  --target-path alpha.json --target-path skill-beta.json \
+  --state ./tuf-state.json --install-state ./install-state.json
 
 # Fetch and atomically install multiple verified targets into a directory.
 registry-operator tuf fetch-targets \
@@ -2180,7 +2233,7 @@ registry-operator tuf prune-unrecorded-entries \
   does not perform automatic/unattended or wildcard deletion; recursive
   directory removal and special-file removal require their explicit opt-in
   flags. It provides no metadata re-auth or crash-atomic transaction.
-- `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh` loads a persisted
+- `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh`/`tuf update` loads a persisted
   client state document before any network request. A missing file starts with
   no previous inputs; an existing file must pass strict state validation and
   its `root_sha256` must match `--root-sha256`, otherwise the command fails
@@ -2189,8 +2242,8 @@ registry-operator tuf prune-unrecorded-entries \
   combined with any `--previous-*` flag. State JSON (`state_version: 1`) stores
   the verified bundle metadata and root/repository context but not mirrors
   metadata, target install inventory (stored separately via `--install-state`),
-  or root-rotation state; CLI `tuf refresh` persists final verified mirrors
-  metadata separately via `--mirrors-output`. On success, verified output files and state are staged
+  or root-rotation state; CLI `tuf refresh`/`tuf update` persist final
+  verified mirrors metadata separately via `--mirrors-output`. On success, verified output files and state are staged
   and committed together (best-effort rollback restores prior files on
   write/rename failure), and the JSON summary reports `state_file`; state write
   failures exit non-zero with structured `write_error` logging without
@@ -2383,7 +2436,9 @@ over a TUF target entry.
   directory installation (`tuf fetch-targets`, `fetchTufVerifiedTargets`,
   `fetch_tuf_verified_targets`), bounded client refresh across root rotation
   (SDK `refreshTufClient`/`refresh_tuf_client` plus CLI `tuf refresh`), bounded
-  local client state persistence and offline re-authentication (SDK
+  client update orchestration with verified target fetch and install-state
+  merge (SDK `updateTufClient`/`update_tuf_client` plus CLI `tuf update`),
+  bounded local client state persistence and offline re-authentication (SDK
   `createTufClientState`/`create_tuf_client_state` plus
   `verifyTufClientState`/`verify_tuf_client_state` and CLI `--state` /
   `verify tuf-client-state`), bounded target install inventory (SDK
@@ -2402,7 +2457,9 @@ over a TUF target entry.
   stay API-only; `tuf fetch`, `tuf update-root`, and `tuf fetch-target` write
   only their local `--output` files, `tuf refresh` writes `--root-output`,
   `--mirrors-output`, metadata documents into `--output-dir`, and optional
-  `--state` atomically,
+  `--state` atomically, `tuf update` writes `--root-output`, `--mirrors-output`,
+  metadata documents, verified target files, optional `--state`, and optional
+  merged `--install-state` atomically,
   `tuf fetch-targets` writes target files and optional install state into
   `--output-dir`/paths, `tuf verify-installed-targets` and
   `tuf scan-installed-targets` write nothing,
@@ -2416,8 +2473,9 @@ over a TUF target entry.
   directories (and, with explicit opt-in flags, selected non-empty directory
   trees or special files) without modifying `--install-state`,
   `tuf sync-metadata` writes verified metadata files into `--output-dir` on
-  success, and `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` write
-  `--state` files only on success).
+  success, and
+  `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh`/`tuf update`
+  write `--state` files only on success).
 - Interoperability testing against a complete TUF updater remains follow-up
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints (including version-prefixed timestamp copies), root-authorized
@@ -2428,7 +2486,8 @@ over a TUF target entry.
   optional previous-mirrors progression), bounded single-resource mirror
   fetching/downloading, bounded verified root update chains, bounded verified
   metadata bundle sync, bounded client refresh across root rotation, bounded
-  verified single-target and multi-target content fetch with atomic directory
+  client update orchestration with verified target fetch and install-state
+  merge, bounded verified single-target and multi-target content fetch with atomic directory
   installation, bounded local client state persistence and offline
   re-authentication for verified metadata bundles, bounded target install
   inventory, bounded read-only installed-target
@@ -2437,6 +2496,7 @@ over a TUF target entry.
   pruning (regular files, symlinks, empty directories, and opt-in explicit
   non-empty directories/special files including non-target-grammar names), and
   consistent-snapshot downgrade checks and authenticated owner-scoped client
-  state custody are implemented. A complete install/update client protocol,
-  online timestamp scheduling, automatic/unattended pruning or deletion, and
+  state custody are implemented. A complete install/update client protocol
+  beyond the bounded refresh + target-batch update orchestration, online
+  timestamp scheduling, automatic/unattended pruning or deletion, and
   crash-atomic multi-file prune transactions remain follow-up work.
