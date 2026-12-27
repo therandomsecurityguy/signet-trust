@@ -102,6 +102,13 @@ All tools are read-only. The canonical list is the source of truth
   metadata and base commit visibility) and workspace detail for `workspace_id`
   (optional temporal filters) with base commit and parents; missing workspaces
   return `WORKSPACE_NOT_FOUND`; no writes
+- `registry.list_workspace_history` — read-only version-sorted append-only
+  workspace lifecycle history for `workspace_id` (current workspace summary and
+  `pointer_version` plus version-ascending `history` snapshots; optional
+  temporal filters over snapshot metadata and base commit visibility; missing
+  workspaces return `WORKSPACE_NOT_FOUND`); workspace lifecycle transitions are
+  API-only writes (`POST /v1/time-aware/workspaces/{workspaceId}/transition`,
+  `time-aware:write`); no writes
 - `registry.list_artifact_manifests` — read-only list of time-aware artifact
   manifest summaries; no writes
 - `registry.get_artifact_manifest` — read-only artifact manifest detail for
@@ -129,8 +136,8 @@ Time-aware tools mirror the API `TIME_AWARE_*` graph/CAS configuration
 `TIME_AWARE_SPARQL_*`, `TIME_AWARE_OBJECTS_DIR`); point MCP at the same
 time-aware state as the API (shared state file/SPARQL) or reads will see an
 empty store. Creation, draft-workspace (whose optional body fields include
-`transaction_time`/`valid_from`/`valid_to`), and GC-execution routes remain
-API-only.
+`transaction_time`/`valid_from`/`valid_to`), workspace-lifecycle transition,
+ref-move, and GC-execution routes remain API-only.
 
 - `registry.verify_publication` — verify a published version before use (envelope
   digests, frozen-envelope artifact, detached signatures, transparency proofs)

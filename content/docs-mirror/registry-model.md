@@ -538,7 +538,7 @@ Current history/navigation layer:
 
 Current management-plane read surface now includes:
 - list summaries for commits/refs/tags/workspaces/manifests/retention roots/gc jobs
-- read-only MCP (`registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_ref_history`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/`get_artifact_manifest`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`/`get_gc_job`), TS/Python SDK, and CLI (`registry-operator time-aware ...`) parity over these GETs, with MCP mirroring the API `TIME_AWARE_*` graph/CAS configuration and no create/execute/draft writes on those surfaces (ref moves are API-only `POST /v1/time-aware/refs/{refName}/move` writes)
+- read-only MCP (`registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_ref_history`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_workspace_history`/`list_artifact_manifests`/`get_artifact_manifest`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`/`get_gc_job`), TS/Python SDK, and CLI (`registry-operator time-aware ...`) parity over these GETs, with MCP mirroring the API `TIME_AWARE_*` graph/CAS configuration and no create/execute/draft writes on those surfaces (ref moves and workspace lifecycle transitions are API-only `POST` writes: `/v1/time-aware/refs/{refName}/move` and `/v1/time-aware/workspaces/{workspaceId}/transition`)
 - commit/ref/tag/workspace detail reads with resolved graph edges and optional temporal visibility filters
 - manifest detail reads with contained blobs and including commits, and GC job detail reads with linked retention roots (durable plan-only execution evidence)
 - commit artifact details through `COMMIT -> ARTIFACT_MANIFEST -> ARTIFACT_BLOB`
@@ -550,6 +550,7 @@ Current management-plane read surface now includes:
   - `valid_from`
   - `valid_to`
 - ref pointer moves with optimistic `expected_version` and append-only `POINTER_HISTORY` snapshots (`POST /v1/time-aware/refs/{refName}/move`), plus read-only version-sorted ref history reads (`GET /v1/time-aware/refs/{refName}/history`, MCP `registry.list_ref_history`, SDK/Python `getRefHistory`/`get_ref_history`, CLI `time-aware refs history`, webapp `/time-aware` history panel)
+- workspace lifecycle status (`active`/`promoted`/`abandoned`) with optimistic versioned transitions + append-only `POINTER_HISTORY` snapshots (`POST /v1/time-aware/workspaces/{workspaceId}/transition`) and read-only version-sorted history reads (`GET /v1/time-aware/workspaces/{workspaceId}/history`, MCP `registry.list_workspace_history`, SDK/Python `getWorkspaceHistory`/`get_workspace_history`, CLI `time-aware workspaces history`, webapp `/time-aware` lifecycle history panel); closed workspaces remain listed/analyzed but do not block GC
 - draft workspace creation from a ref
 
 Current temporal query semantics:
@@ -562,7 +563,7 @@ Current temporal query semantics:
   - selected-root protected sets
   - global protected sets across all retention roots in scope
   - global candidate manifests/blobs not protected by any retention root
-  - blockers such as refs/tags/workspaces and overlapping retention roots
+  - blockers such as refs/tags/workspaces and overlapping retention roots (explicit `promoted`/`abandoned` workspaces are excluded; legacy/unknown statuses still block fail-safe)
 - current GC planning decision:
   - preview stays ephemeral for now
   - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording a non-destructive `plan_only` execution summary; physical byte reclamation remains an operator-controlled follow-up
@@ -581,7 +582,7 @@ Current limitation:
 - move duplicated agent/skill semantics out of public planes and into shared logic rooted in `service/registry`
 - evolve read-only GC planning into governed GC jobs and eventually controlled purge workflows
 - expose manifest-first navigation and commit creation/write semantics through a broader public time-aware management surface
-- expand temporal semantics into richer workspace lifecycle time models when the domain is ready (mutable ref pointer versioning/history is implemented)
+- extend workspace lifecycle time models with expiry-driven or additional state-machine transitions beyond `active`/`promoted`/`abandoned` when the domain needs them (versioned workspace lifecycle transitions/history are implemented; legacy nodes default to `active`/v1 and capture a baseline on first transition)
 
 ### Related docs
 - `docs/service-map.md`
