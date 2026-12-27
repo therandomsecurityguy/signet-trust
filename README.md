@@ -41,30 +41,24 @@ Page titles, blurbs, and groupings live in `scripts/docs.mjs` (`DOC_GROUPS`).
 
 ## Deploying to Cloudflare
 
-Two supported paths.
+The site deploys git-driven as a **Workers static-assets** project (the
+`wrangler.jsonc` at the repo root carries the build config). Every push to
+`main` runs `npm ci && npm run build` on Cloudflare and serves `dist/` from
+the edge — no manual deploy step.
 
-### Option A — git integration (recommended)
+Setup (done once, from the Cloudflare dashboard):
 
-1. Push this repository to GitHub.
-2. In the Cloudflare dashboard: **Workers & Pages → Create → Pages →
-   Connect to Git**, pick this repo.
-3. Build settings:
-   - Framework preset: **None**
-   - Build command: `npm ci && npm run build`
-   - Build output directory: `dist`
-4. Add the custom domain `signet-trust.com` (and `www`, if desired) under
-   **Pages project → Custom domains**. Cloudflare handles DNS + TLS
-   automatically since the zone is already on Cloudflare.
+1. **Workers & Pages → Create → Workers → Import a repository**, pick
+   `therandomsecurityguy/signet-trust`, authorize the Cloudflare GitHub App.
+2. Accept the build settings from `wrangler.jsonc`
+   (`npm ci && npm run build`, deploy via `npx wrangler deploy`).
+3. After the first deploy, add the custom domains under
+   **Settings → Domains & Routes**: `signet-trust.com` and
+   `www.signet-trust.com` (Cloudflare updates the DNS records to point at
+   the Worker).
 
-### Option B — direct upload from your machine
-
-```bash
-npm run build
-npx wrangler login
-npm run deploy      # wrangler pages deploy dist --project-name signet-trust
-```
-
-Then attach `signet-trust.com` as a custom domain on the project.
+Legacy alternative: direct upload from your machine with
+`npm run build && npm run deploy` (Pages-style `wrangler pages deploy`).
 
 ### What ships with the build
 
