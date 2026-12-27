@@ -40,6 +40,7 @@ Current in-memory graph model supports:
  - `WORKSPACE`
  - `RETENTION_ROOT`
  - `GC_JOB`
+ - `GC_JOB_EXECUTION`
 - `HARNESS`
 - `TOOL`
 - `PUBLIC_KEY`
@@ -504,6 +505,7 @@ Current platform objects:
 - `ARTIFACT_MANIFEST`
 - `RETENTION_ROOT`
 - `GC_JOB`
+- `GC_JOB_EXECUTION`
 
 Current interpretation:
 - `Commit`
@@ -524,6 +526,8 @@ Current interpretation:
   - object that keeps commits/blobs reachable
 - `GCJob`
   - planned reachability analysis or purge workflow
+- `GCJobExecution`
+  - immutable versioned plan-only execution snapshot for a GC job (`execute`/`replan`, author, recorded_at, aggregate counts, per-root summaries; linked via `sg:hasGcExecution`)
 
 Current history/navigation layer:
 - `Commit` can point to one or more parent commits to form a DAG-style lineage seam
@@ -538,9 +542,9 @@ Current history/navigation layer:
 
 Current management-plane read surface now includes:
 - list summaries for commits/refs/tags/workspaces/manifests/retention roots/gc jobs
-- read-only MCP (`registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_ref_history`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_workspace_history`/`list_artifact_manifests`/`get_artifact_manifest`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`/`get_gc_job`), TS/Python SDK, and CLI (`registry-operator time-aware ...`) parity over these GETs, with MCP mirroring the API `TIME_AWARE_*` graph/CAS configuration and no create/execute/draft writes on those surfaces (ref moves and workspace lifecycle transitions are API-only `POST` writes: `/v1/time-aware/refs/{refName}/move` and `/v1/time-aware/workspaces/{workspaceId}/transition`)
+- read-only MCP (`registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_ref_history`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_workspace_history`/`list_artifact_manifests`/`get_artifact_manifest`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`/`get_gc_job`/`list_gc_job_executions`), TS/Python SDK, and CLI (`registry-operator time-aware ...`) parity over these GETs, with MCP mirroring the API `TIME_AWARE_*` graph/CAS configuration and no create/execute/draft writes on those surfaces (ref moves, workspace lifecycle transitions, and GC replans are API-only `POST` writes: `/v1/time-aware/refs/{refName}/move`, `/v1/time-aware/workspaces/{workspaceId}/transition`, and `/v1/time-aware/gc-jobs/{jobId}/replan`)
 - commit/ref/tag/workspace detail reads with resolved graph edges and optional temporal visibility filters
-- manifest detail reads with contained blobs and including commits, and GC job detail reads with linked retention roots (durable plan-only execution evidence)
+- manifest detail reads with contained blobs and including commits, GC job detail reads with linked retention roots (durable plan-only execution evidence), and version-sorted immutable GC job execution history reads (`GET /v1/time-aware/gc-jobs/{jobId}/executions`, MCP `registry.list_gc_job_executions`, SDK/Python `listGcJobExecutions`/`list_gc_job_executions`, CLI `time-aware gc-jobs executions`, webapp `/retention` panel)
 - commit artifact details through `COMMIT -> ARTIFACT_MANIFEST -> ARTIFACT_BLOB`
 - filtered ref/tag/workspace list queries by target/base commit and first-class pointer temporal metadata
 - retention-root reachability analysis across commit ancestry and commit-linked manifests/blobs
@@ -566,7 +570,7 @@ Current temporal query semantics:
   - blockers such as refs/tags/workspaces and overlapping retention roots (explicit `promoted`/`abandoned` workspaces are excluded; legacy/unknown statuses still block fail-safe)
 - current GC planning decision:
   - preview stays ephemeral for now
-  - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording a non-destructive `plan_only` execution summary; physical byte reclamation remains an operator-controlled follow-up
+  - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording immutable versioned non-destructive `GC_JOB_EXECUTION` `plan_only` snapshots; completed jobs can be explicitly replanned with optimistic `expected_version` (`POST /v1/time-aware/gc-jobs/:jobId/replan`) and history is read at `GET /v1/time-aware/gc-jobs/:jobId/executions`; physical byte reclamation remains an operator-controlled follow-up
 
 Current limitation:
 - the API now defaults to a persistent local JSON graph adapter for metadata writes
@@ -580,7 +584,7 @@ Current limitation:
 - keep SQLite operational-only for gateway concerns such as audit/auth cache
 - preserve CAS as the storage mechanism for agent/skill file contents
 - move duplicated agent/skill semantics out of public planes and into shared logic rooted in `service/registry`
-- evolve read-only GC planning into governed GC jobs and eventually controlled purge workflows
+- evolve read-only GC planning and governed plan-only GC jobs/execution history into controlled purge workflows (no bytes are currently deleted or reclaimed)
 - expose manifest-first navigation and commit creation/write semantics through a broader public time-aware management surface
 - extend workspace lifecycle time models with expiry-driven or additional state-machine transitions beyond `active`/`promoted`/`abandoned` when the domain needs them (versioned workspace lifecycle transitions/history are implemented; legacy nodes default to `active`/v1 and capture a baseline on first transition)
 

@@ -114,16 +114,18 @@ Current responsibilities:
   `registry.list_workspace_history`, `registry.list_artifact_manifests`,
   `registry.get_artifact_manifest`,
   `registry.list_retention_roots`, `registry.analyze_retention_root`,
-  `registry.preview_gc_plan`, `registry.list_gc_jobs`, and
-  `registry.get_gc_job` over the canonical internal time-aware core
+  `registry.preview_gc_plan`, `registry.list_gc_jobs`,
+  `registry.get_gc_job`, and `registry.list_gc_job_executions` over the
+  canonical internal time-aware core
   (optional ISO-like `valid_at`/`transaction_as_of` temporal filters,
   navigation details, manifest detail with blobs/including commits, retention
-  reachability, GC plan preview, and GC job summary/detail with linked roots;
+  reachability, GC plan preview, GC job summary/detail with linked roots, and
+  version-sorted immutable GC execution history;
   missing entities return `COMMIT_NOT_FOUND`/`REF_NOT_FOUND`/`TAG_NOT_FOUND`/
   `WORKSPACE_NOT_FOUND`/`RETENTION_ROOT_NOT_FOUND`/
   `ARTIFACT_MANIFEST_NOT_FOUND`/`GC_JOB_NOT_FOUND`; MCP mirrors API
-  `TIME_AWARE_*` graph/CAS configuration; no writes, job execution, or draft
-  creation)
+  `TIME_AWARE_*` graph/CAS configuration; no writes, job execution/replanning,
+  or draft creation)
 - expose read-only lifecycle task lineage as `registry.list_tasks` and
   `registry.get_task` over the shared registry core (newest-first filters and
   task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;
@@ -253,7 +255,7 @@ Current responsibilities:
   - apply `valid_at` and `transaction_as_of` query operators over pointer metadata and commit-backed time-aware reads
   - analyze retention-root reachability across commit ancestry and artifact manifests
   - preview read-only GC planning sets and blockers from a retention root
-  - create and execute durable, non-destructive GC jobs (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`)
+  - create and execute durable, non-destructive GC jobs (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), explicitly replan completed jobs with optimistic execution versions (`POST /v1/time-aware/gc-jobs/:jobId/replan`), and read immutable version-sorted execution history (`GET /v1/time-aware/gc-jobs/:jobId/executions`)
   - create draft workspace from ref (optional pointer temporal metadata fields)
 - expose the current trust/transparency management-plane operations:
   - trusted public-key create/read/revoke flows with rotation policy
@@ -368,15 +370,17 @@ Current responsibilities:
 - anonymous read-only retention and GC planning page at `/retention` over
   `GET /v1/time-aware/manifests`, `/manifests/{manifestId}`, `/retention-roots`,
   `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
-  `/gc-jobs`, and `/gc-jobs/{jobId}`: lists manifests/roots/GC jobs with
-  inspect links plus exact manifest detail (blobs and including commits) and GC
-  job detail (linked retention roots and plan-only execution state); optional
+  `/gc-jobs`, `/gc-jobs/{jobId}`, and `/gc-jobs/{jobId}/executions`: lists
+  manifests/roots/GC jobs with inspect links plus exact manifest detail (blobs
+  and including commits), GC job detail (linked retention roots and plan-only
+  execution state), and the selected GC job's lifecycle-independent execution
+  history panel; optional
   `valid_at`/`transaction_as_of` (ISO-like ≤100) and
   `root_id`/`manifest_id`/`gc_job_id` (≤500) validated locally with 400 and no
   API call on invalid input; renders root reachability analysis and GC plan
   preview with empty states and clear links preserving other selections;
   failures fail soft with joined/deduped errors and 5xx precedence; no GC job
-  creation/execution, deletion, or draft controls
+  creation/execution/replanning, deletion, or draft controls
 - anonymous read-only usage signal and reliability feedback page at `/usage`
   over `GET /v1/usage-signals` and `GET /v1/usage-feedback`: optional exact
   `publication_urn` (≤500) or `artifact_sha256` (64 hex) target plus optional

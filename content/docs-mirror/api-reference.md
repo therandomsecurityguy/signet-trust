@@ -1975,8 +1975,10 @@ it never changes claim metadata, trust, certification, or read gates.
 | GET | `/v1/time-aware/retention-roots/{rootId}/gc-plan` | GC plan preview |
 | GET | `/v1/time-aware/gc-jobs` | List GC jobs |
 | GET | `/v1/time-aware/gc-jobs/{jobId}` | Get GC job details (job, linked retention roots) |
+| GET | `/v1/time-aware/gc-jobs/{jobId}/executions` | Read version-sorted immutable GC job execution history |
 | POST | `/v1/time-aware/gc-jobs` | Create GC job |
-| POST | `/v1/time-aware/gc-jobs/{jobId}/execute` | Execute GC job |
+| POST | `/v1/time-aware/gc-jobs/{jobId}/execute` | Execute GC job (records immutable plan-only execution snapshot) |
+| POST | `/v1/time-aware/gc-jobs/{jobId}/replan` | Re-plan completed GC job with optimistic execution version + append-only execution snapshot (`time-aware:write`) |
 | POST | `/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` | Create draft workspace |
 | GET | `/v1/graph/subgraph` | Read graph subgraph |
 
@@ -2071,23 +2073,44 @@ manifest returns 404 `ARTIFACT_MANIFEST_NOT_FOUND`), and
 `GET /v1/time-aware/gc-jobs/{jobId}` returns `{ gc_job, retention_roots }` where
 roots are resolved from `sg:analyzesRetentionRoot` (sorted by URN; missing job
 returns 404 `GC_JOB_NOT_FOUND`). GC job properties include durable `planned` /
-`completed` state and `plan_only` execution evidence without executing or
-deleting anything.
+`completed` state, latest `plan_only` execution evidence, and `execution_version`
+(default 0 for legacy completed jobs). Each execution is an immutable
+`GC_JOB_EXECUTION` node (`urn:sg:gc-job-execution:<encoded-job-id>:v<n>`, linked
+from the job via `sg:hasGcExecution`) recording `job_id`/`job_urn`,
+`execution_version`, `operation` (`execute`/`replan`), `execution_mode:
+"plan_only"`, `author`, `recorded_at`, aggregate counts, and sorted
+`root_summaries` (`retention_root_urn`, `candidate_blob_count`,
+`protected_blob_count`, `blocker_count`). `POST .../execute` creates v1 with
+exact-property CAS on the job completion transition and stays idempotent on
+re-execution. `POST /v1/time-aware/gc-jobs/{jobId}/replan` (authenticated
+`time-aware:write`, audited) accepts `{ author, expected_version }` for a
+completed job, recomputes the plan-only snapshot, appends the next execution
+version, validates the existing execution chain, and replays the exact same
+transition idempotently (`changed: false`); stale/conflicting/planned or
+corrupted-chain transitions fail 409 `GC_JOB_REPLAN_CONFLICT`, invalid payloads
+fail 400, missing jobs fail 404 `GC_JOB_NOT_FOUND`. Response: `{ gc_job,
+execution_version, changed, execution_entry }`. `GET
+/v1/time-aware/gc-jobs/{jobId}/executions` is anonymous/read-only and returns
+`{ gc_job, execution_version, executions }` sorted by execution version
+ascending (missing job 404 `GC_JOB_NOT_FOUND`). Nothing is physically deleted
+or reclaimed by these routes.
 
 The time-aware read GETs listed above (`/commits`, `/refs`,
 `/refs/{refName}/history`, `/tags`, `/workspaces`, `/workspaces/{workspaceId}`,
 `/workspaces/{workspaceId}/history`, `/manifests`,
 `/manifests/{manifestId}`, `/retention-roots`,
 `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
-`/gc-jobs`, and `/gc-jobs/{jobId}`) are exposed read-only through MCP
+`/gc-jobs`, `/gc-jobs/{jobId}`, and `/gc-jobs/{jobId}/executions`) are exposed
+read-only through MCP
 `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
 `registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`,
 `registry.get_tag`, `registry.list_workspaces`, `registry.get_workspace`,
 `registry.list_workspace_history`, `registry.list_artifact_manifests`,
 `registry.get_artifact_manifest`,
 `registry.list_retention_roots`, `registry.analyze_retention_root`,
-`registry.preview_gc_plan`, `registry.list_gc_jobs`, and
-`registry.get_gc_job` (list, commit/ref/tag/workspace-detail, analysis, and
+`registry.preview_gc_plan`, `registry.list_gc_jobs`,
+`registry.get_gc_job`, and `registry.list_gc_job_executions` (list,
+commit/ref/tag/workspace-detail, analysis, and
 GC-plan preview reads accept optional `valid_at`/`transaction_as_of` ISO-like
 temporal filters; detail reads return 404 outside visibility; missing entities
 return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
@@ -2096,10 +2119,12 @@ return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
 `TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
 or draft creation), TS/Python SDK time-aware read methods (including
 `getRefHistory`/`get_ref_history`, `getWorkspaceHistory`/`get_workspace_history`,
-`getArtifactManifest`/`get_artifact_manifest` and `getGcJob`/`get_gc_job`),
-anonymous CLI `registry-operator time-aware ...` subcommands (including
+`getArtifactManifest`/`get_artifact_manifest`, `getGcJob`/`get_gc_job` and
+`listGcJobExecutions`/`list_gc_job_executions`), anonymous CLI
+`registry-operator time-aware ...` subcommands (including
 `refs history --ref-name <name>`, `workspaces history --workspace-id <id>`,
-`manifests get --manifest-id <id>` and `gc-jobs get --job-id <id>`), and the
+`manifests get --manifest-id <id>`, `gc-jobs get --job-id <id>` and
+`gc-jobs executions --job-id <id>`), and the
 anonymous read-only webapp page `/time-aware` (GET-only
 commits/refs/tags/workspaces lists and exact detail records, including the
 version-sorted ref pointer and workspace lifecycle history panels; temporal
@@ -2109,13 +2134,15 @@ filters are forwarded to commit/ref/tag/workspace detail reads; local validation
 `workspace_id` ≤500 with 400 and no API call on invalid input; fail-soft
 sections; no create, execute, or draft controls), and the anonymous read-only
 webapp page `/retention` (GET-only manifests, exact manifest detail, retention
-roots, root reachability analysis/GC plan preview, GC jobs, and exact GC job
-detail; optional `valid_at`/`transaction_as_of` ISO-like ≤100 and
+roots, root reachability analysis/GC plan preview, GC jobs, exact GC job
+detail, and the selected GC job's version-sorted execution history panel;
+optional `valid_at`/`transaction_as_of` ISO-like ≤100 and
 `root_id`/`manifest_id`/`gc_job_id` ≤500 validated locally with 400 and no API
-call on invalid input; renders manifest blobs/including commits and GC job
-retention roots; fail-soft sections; no create, execute, delete, or draft
-controls). Creation and execution routes (`POST /v1/time-aware/*`) remain
-API-only.
+call on invalid input; renders manifest blobs/including commits, GC job
+retention roots, and execution snapshots; fail-soft sections; no create,
+execute, replan, delete, or draft controls). Creation, execution, replanning,
+ref-move, workspace-transition, and draft routes (`POST /v1/time-aware/*`)
+remain API-only.
 
 The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):

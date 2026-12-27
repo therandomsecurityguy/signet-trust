@@ -662,7 +662,7 @@ The project already has:
 - certification as a first-class state bound to concrete policy and ontology versions, with optional certification expiry
 - supersession guards: only trusted (published or certified) snapshots are superseded, never revoked ones
 - full agent-version lifecycle parity with skills (drafts, validate, publish, promote, deprecate, certify, revoke, archive) including dependency validation for linked skills
-- a durable, non-destructive GC job seam (planned to completed execution records over retention-root plans)
+- a durable, non-destructive GC job seam (planned to completed execution records over retention-root plans, immutable versioned `GC_JOB_EXECUTION` plan-only history, explicit optimistic replanning, and no physical byte reclamation)
 - policy packages (legacy JSON shape documents and authored W3C SHACL Turtle) registered as versioned, content-addressed artifacts (`POST /v1/policy-packages`) and resolved by `policy_version`
 - multi-layer draft validation: built-in graph-shape rules (authored as W3C SHACL Turtle) plus registered policy shapes, executed as W3C SHACL Core over derived RDF with RE2-governed patterns, with machine-readable violation reports (focus node, result path, constraint component) stored in the CAS and linked via `sg:validatedBy`
 - publish-time linkage of registered policy package artifacts via `sg:governedByPolicy` in place of generated placeholders
