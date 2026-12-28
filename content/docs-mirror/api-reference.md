@@ -2144,8 +2144,12 @@ job with elapsed grace period, zero plan blockers and zero CAS reference/WORM
 guard blockers, and a fresh preview digest matching the request. It claims the
 job via exact-property CAS with a frozen `pending_reclamation` snapshot,
 deletes only candidate blob bytes through guarded `ArtifactStore.deleteBySha256`
-(re-assessing references/locks immediately before each store delete; graph and
-object storage are not transactional so serialized writers are recommended),
+(re-assessing references/locks immediately before each store delete; API
+composition holds a shared in-process `GraphWriteGate` exclusive slot around
+that re-check and delete while all wrapped registry/time-aware graph mutations
+and CAS puts acquire mutation slots, preventing overlapping in-process writers;
+independent processes/Worker isolates/out-of-band writers and non-transactional
+backends still require external serialization or storage-level fencing),
 marks blob nodes with `reclaimed_at`/`reclaimed_by`/`reclamation_urn`
 tombstones, writes an immutable `GC_JOB_RECLAMATION` attempt record
 (`urn:sg:gc-job-reclamation:<encoded-job-id>:v<n>`) with per-blob outcomes,
