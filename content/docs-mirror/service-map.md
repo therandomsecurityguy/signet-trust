@@ -260,7 +260,7 @@ Current responsibilities:
   - resolve commit-attached manifests and blobs
   - filter refs/tags/workspaces by target/base commit and first-class pointer temporal metadata (`transaction_time`/`valid_from`/`valid_to`)
   - move ref pointers with optimistic `expected_version` + append-only `POINTER_HISTORY` snapshots (`POST /v1/time-aware/refs/{refName}/move`) and read version-sorted ref pointer history (`GET /v1/time-aware/refs/{refName}/history`)
-  - transition workspace lifecycle status (`active`/`promoted`/`abandoned`) with optimistic `expected_version` + append-only `POINTER_HISTORY` snapshots (`POST /v1/time-aware/workspaces/{workspaceId}/transition`) and read version-sorted workspace lifecycle history (`GET /v1/time-aware/workspaces/{workspaceId}/history`); GC plan blockers exclude explicit terminal `promoted`/`abandoned` workspaces (legacy/unknown statuses still block fail-safe)
+  - transition workspace lifecycle status (`active`/`promoted`/`abandoned`/`expired`) with optimistic `expected_version`, validated ISO-like `expires_at`, expiry-guarded `expired` transitions (`WORKSPACE_EXPIRY_CONFLICT` until expiry), and append-only `POINTER_HISTORY` snapshots (`POST /v1/time-aware/workspaces/{workspaceId}/transition`), plus read version-sorted workspace lifecycle history (`GET /v1/time-aware/workspaces/{workspaceId}/history`); GC plan blockers exclude explicit terminal `promoted`/`abandoned`/`expired` workspaces (legacy/unknown statuses still block fail-safe)
   - apply `valid_at` and `transaction_as_of` query operators over pointer metadata and commit-backed time-aware reads
   - analyze retention-root reachability across commit ancestry and artifact manifests
   - preview read-only GC planning sets and blockers from a retention root
