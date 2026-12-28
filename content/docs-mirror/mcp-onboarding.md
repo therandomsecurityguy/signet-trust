@@ -137,6 +137,21 @@ All tools are read-only. The canonical list is the source of truth
   state fails closed with `GC_JOB_EXECUTION_CONFLICT`); GC replanning is an
   API-only write (`POST /v1/time-aware/gc-jobs/{jobId}/replan`,
   `time-aware:write`); no writes, execution, or physical deletion
+- `registry.get_gc_job_reclamation_preview` — read-only guarded GC blob
+  reclamation preview for `job_id`: deterministic candidate blobs (excluding
+  tombstoned reclaimed blobs), candidate/byte totals, plan blockers, CAS
+  reference/WORM guard blockers across composed graphs, grace-period state,
+  `reclaimable`, and SHA-256 `plan_digest`; missing jobs return
+  `GC_JOB_NOT_FOUND`, corrupted reclamation state fails closed with
+  `GC_JOB_RECLAMATION_CONFLICT`; no writes, reclamation execution, or deletion
+- `registry.list_gc_job_reclamations` — read-only version-sorted immutable GC
+  job reclamation attempt history for `job_id` (current job summary,
+  `reclamation_version`, and attempt records with plan digest, source
+  execution version, author, candidate/result outcomes, counts/bytes, and
+  status); missing jobs return `GC_JOB_NOT_FOUND`, corrupted history fails
+  closed with `GC_JOB_RECLAMATION_CONFLICT`; physical reclamation is an
+  API-only write (`POST /v1/time-aware/gc-jobs/{jobId}/reclaim`,
+  `time-aware:write`); no writes, reclamation execution, or deletion
 
 Time-aware tools mirror the API `TIME_AWARE_*` graph/CAS configuration
 (`TIME_AWARE_GRAPH_BACKEND`, `TIME_AWARE_GRAPH_STATE_FILE`,

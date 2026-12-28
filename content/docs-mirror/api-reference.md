@@ -2138,16 +2138,23 @@ fail 409 `GC_JOB_RECLAIMED_CONFLICT`. `GET
 attempts (missing job 404 `GC_JOB_NOT_FOUND`; corrupt history 409
 `GC_JOB_RECLAMATION_CONFLICT`). Only candidate `ARTIFACT_BLOB` bytes are
 deleted; commits, manifests, roots, execution/reclamation records, and other
-graph metadata are retained. Reclamation preview/history MCP/SDK/CLI/webapp
-read parity remains follow-up work; reclamation writes are API-only.
+graph metadata are retained. Read-only reclamation preview and attempt history
+parity is exposed through MCP `registry.get_gc_job_reclamation_preview` and
+`registry.list_gc_job_reclamations`, TS/Python SDK
+`getGcJobReclamationPreview`/`get_gc_job_reclamation_preview` and
+`listGcJobReclamations`/`list_gc_job_reclamations`, CLI
+`registry-operator time-aware gc-jobs reclamation-preview|reclamations
+--job-id <id>`, and the webapp `/retention` read-only panels; reclamation
+execution (`POST /v1/time-aware/gc-jobs/{jobId}/reclaim`) remains API-only.
 
 The time-aware read GETs listed above (`/commits`, `/refs`,
 `/refs/{refName}/history`, `/tags`, `/workspaces`, `/workspaces/{workspaceId}`,
 `/workspaces/{workspaceId}/history`, `/manifests`,
 `/manifests/{manifestId}`, `/retention-roots`,
 `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
-`/gc-jobs`, `/gc-jobs/{jobId}`, and `/gc-jobs/{jobId}/executions`) are exposed
-read-only through MCP
+`/gc-jobs`, `/gc-jobs/{jobId}`, `/gc-jobs/{jobId}/executions`,
+`/gc-jobs/{jobId}/reclamation-preview`, and `/gc-jobs/{jobId}/reclamations`)
+are exposed read-only through MCP
 `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
 `registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`,
 `registry.get_tag`, `registry.list_workspaces`, `registry.get_workspace`,
@@ -2155,22 +2162,31 @@ read-only through MCP
 `registry.get_artifact_manifest`,
 `registry.list_retention_roots`, `registry.analyze_retention_root`,
 `registry.preview_gc_plan`, `registry.list_gc_jobs`,
-`registry.get_gc_job`, and `registry.list_gc_job_executions` (list,
+`registry.get_gc_job`, `registry.list_gc_job_executions`,
+`registry.get_gc_job_reclamation_preview`, and
+`registry.list_gc_job_reclamations` (list,
 commit/ref/tag/workspace-detail, analysis, and
 GC-plan preview reads accept optional `valid_at`/`transaction_as_of` ISO-like
 temporal filters; detail reads return 404 outside visibility; missing entities
 return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
 `WORKSPACE_NOT_FOUND`, `RETENTION_ROOT_NOT_FOUND`,
-`ARTIFACT_MANIFEST_NOT_FOUND`, or `GC_JOB_NOT_FOUND`; MCP mirrors the API
+`ARTIFACT_MANIFEST_NOT_FOUND`, or `GC_JOB_NOT_FOUND`, and corrupted GC
+execution/reclamation state fails closed with
+`GC_JOB_EXECUTION_CONFLICT`/`GC_JOB_RECLAMATION_CONFLICT`; MCP mirrors the API
 `TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
-or draft creation), TS/Python SDK time-aware read methods (including
-`getRefHistory`/`get_ref_history`, `getWorkspaceHistory`/`get_workspace_history`,
-`getArtifactManifest`/`get_artifact_manifest`, `getGcJob`/`get_gc_job` and
-`listGcJobExecutions`/`list_gc_job_executions`), anonymous CLI
+reclamation, or draft creation), TS/Python SDK time-aware read methods
+(including `getRefHistory`/`get_ref_history`,
+`getWorkspaceHistory`/`get_workspace_history`,
+`getArtifactManifest`/`get_artifact_manifest`, `getGcJob`/`get_gc_job`,
+`listGcJobExecutions`/`list_gc_job_executions`,
+`getGcJobReclamationPreview`/`get_gc_job_reclamation_preview`, and
+`listGcJobReclamations`/`list_gc_job_reclamations`), anonymous CLI
 `registry-operator time-aware ...` subcommands (including
 `refs history --ref-name <name>`, `workspaces history --workspace-id <id>`,
-`manifests get --manifest-id <id>`, `gc-jobs get --job-id <id>` and
-`gc-jobs executions --job-id <id>`), and the
+`manifests get --manifest-id <id>`, `gc-jobs get --job-id <id>`,
+`gc-jobs executions --job-id <id>`,
+`gc-jobs reclamation-preview --job-id <id>`, and
+`gc-jobs reclamations --job-id <id>`), and the
 anonymous read-only webapp page `/time-aware` (GET-only
 commits/refs/tags/workspaces lists and exact detail records, including the
 version-sorted ref pointer and workspace lifecycle history panels; temporal
@@ -2181,14 +2197,16 @@ filters are forwarded to commit/ref/tag/workspace detail reads; local validation
 sections; no create, execute, or draft controls), and the anonymous read-only
 webapp page `/retention` (GET-only manifests, exact manifest detail, retention
 roots, root reachability analysis/GC plan preview, GC jobs, exact GC job
-detail, and the selected GC job's version-sorted execution history panel;
-optional `valid_at`/`transaction_as_of` ISO-like ≤100 and
+detail, the selected GC job's version-sorted execution history panel,
+read-only GC reclamation preview, and immutable reclamation attempt history
+panels; optional `valid_at`/`transaction_as_of` ISO-like ≤100 and
 `root_id`/`manifest_id`/`gc_job_id` ≤500 validated locally with 400 and no API
 call on invalid input; renders manifest blobs/including commits, GC job
-retention roots, and execution snapshots; fail-soft sections; no create,
-execute, replan, delete, or draft controls). Creation, execution, replanning,
-ref-move, workspace-transition, and draft routes (`POST /v1/time-aware/*`)
-remain API-only.
+retention roots, execution snapshots, candidate/guard blockers, plan digest,
+grace state, and reclamation attempts; fail-soft sections; no create, execute,
+replan, reclaim, delete, or draft controls). Creation, execution, replanning,
+reclamation execution, ref-move, workspace-transition, and draft routes
+(`POST /v1/time-aware/*`) remain API-only.
 
 The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):
