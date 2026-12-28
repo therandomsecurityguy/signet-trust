@@ -508,6 +508,7 @@ Current platform objects:
 - `GC_JOB`
 - `GC_JOB_EXECUTION`
 - `GC_JOB_RECLAMATION`
+- `GC_JOB_RECLAMATION_APPROVAL`
 
 Current interpretation:
 - `Commit`
@@ -532,6 +533,8 @@ Current interpretation:
   - immutable versioned plan-only execution snapshot for a GC job (`execute`/`replan`, author, recorded_at, aggregate counts, per-root summaries; linked via `sg:hasGcExecution`)
 - `GCJobReclamation`
   - immutable versioned physical blob reclamation attempt (`urn:sg:gc-job-reclamation:<encoded-job-id>:v<n>`) recording plan digest, source execution version, author, candidates/results, outcome counts/bytes, and succeeded/partial/failed status; reclaimed `ARTIFACT_BLOB` nodes retain metadata with `reclaimed_at`/`reclaimed_by`/`reclamation_urn` tombstones
+- `GCJobReclamationApproval`
+  - immutable versioned reclamation decision (`urn:sg:gc-job-reclamation-approval:<encoded-job-id>:v<n>`) for opt-in approval-gated jobs (`reclamation_approval_required`), binding `execution_version`, `plan_digest`, approver, `approved`/`rejected` decision, optional note, and timestamp; approver must differ from job author and reclaiming author, latest matching decision gates reclamation, and replan/partial retry invalidates stale approvals
 
 Current history/navigation layer:
 - `Commit` can point to one or more parent commits to form a DAG-style lineage seam
@@ -574,7 +577,7 @@ Current temporal query semantics:
   - blockers such as refs/tags/workspaces and overlapping retention roots (explicit `promoted`/`abandoned` workspaces are excluded; legacy/unknown statuses still block fail-safe)
 - current GC planning decision:
   - preview stays ephemeral for now
-  - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording immutable versioned `GC_JOB_EXECUTION` `plan_only` snapshots; completed jobs can be explicitly replanned with optimistic `expected_version` (`POST /v1/time-aware/gc-jobs/:jobId/replan`) and execution history is read at `GET /v1/time-aware/gc-jobs/:jobId/executions`; governed physical blob reclamation is explicit and API-only for writes (`POST /v1/time-aware/gc-jobs/:jobId/reclaim` with preview digest/confirmation/grace checks), with read-only preview/history parity across MCP/SDK/CLI/webapp (`GET /v1/time-aware/gc-jobs/:jobId/reclamation-preview` and `/reclamations`), immutable `GC_JOB_RECLAMATION` attempts, tombstoned reclaimed blob metadata, and graph metadata nodes never deleted; reference/WORM guards are re-checked before each delete, with a documented bounded point-in-time race between final scan and object-store delete unless writers are serialized
+  - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording immutable versioned `GC_JOB_EXECUTION` `plan_only` snapshots; completed jobs can be explicitly replanned with optimistic `expected_version` (`POST /v1/time-aware/gc-jobs/:jobId/replan`) and execution history is read at `GET /v1/time-aware/gc-jobs/:jobId/executions`; governed physical blob reclamation is explicit and API-only for writes (`POST /v1/time-aware/gc-jobs/:jobId/reclaim` with preview digest/confirmation/grace checks), with optional per-job two-person approval (`reclamation_approval_required`, API-only `POST|GET /v1/time-aware/gc-jobs/:jobId/reclamation-approvals`, digest/execution-version bound immutable `GC_JOB_RECLAMATION_APPROVAL` decisions, approver separation from job author and reclaiming author, stale-approval invalidation on replan/retry), read-only preview/history parity across MCP/SDK/CLI/webapp (`GET /v1/time-aware/gc-jobs/:jobId/reclamation-preview` including approval posture and `/reclamations`), immutable `GC_JOB_RECLAMATION` attempts, tombstoned reclaimed blob metadata, and graph metadata nodes never deleted; reference/WORM guards are re-checked before each delete, with a documented bounded point-in-time race between final scan and object-store delete unless writers are serialized
 
 Current limitation:
 - the API now defaults to a persistent local JSON graph adapter for metadata writes
@@ -588,7 +591,7 @@ Current limitation:
 - keep SQLite operational-only for gateway concerns such as audit/auth cache
 - preserve CAS as the storage mechanism for agent/skill file contents
 - move duplicated agent/skill semantics out of public planes and into shared logic rooted in `service/registry`
-- evolve governed blob reclamation with optional approval workflows and stricter serialization of concurrent writers (blob bytes are reclaimable now; graph metadata nodes are never deleted)
+- evolve governed blob reclamation with broader approval workflows (e.g., multi-approver quorum/policy integration) and stricter serialization of concurrent writers (blob bytes are reclaimable now; graph metadata nodes are never deleted)
 - expose manifest-first navigation and commit creation/write semantics through a broader public time-aware management surface
 - extend workspace lifecycle time models with expiry-driven or additional state-machine transitions beyond `active`/`promoted`/`abandoned` when the domain needs them (versioned workspace lifecycle transitions/history are implemented; legacy nodes default to `active`/v1 and capture a baseline on first transition)
 

@@ -141,9 +141,11 @@ All tools are read-only. The canonical list is the source of truth
   reclamation preview for `job_id`: deterministic candidate blobs (excluding
   tombstoned reclaimed blobs), candidate/byte totals, plan blockers, CAS
   reference/WORM guard blockers across composed graphs, grace-period state,
-  `reclaimable`, and SHA-256 `plan_digest`; missing jobs return
-  `GC_JOB_NOT_FOUND`, corrupted reclamation state fails closed with
-  `GC_JOB_RECLAMATION_CONFLICT`; no writes, reclamation execution, or deletion
+  `reclaimable`, approval posture (`approval_required`, `approval_satisfied`,
+  and latest `approval` decision summary or null), and SHA-256 `plan_digest`;
+  missing jobs return `GC_JOB_NOT_FOUND`, corrupted reclamation state fails
+  closed with `GC_JOB_RECLAMATION_CONFLICT`; no writes, approval recording,
+  reclamation execution, or deletion
 - `registry.list_gc_job_reclamations` — read-only version-sorted immutable GC
   job reclamation attempt history for `job_id` (current job summary,
   `reclamation_version`, and attempt records with plan digest, source
