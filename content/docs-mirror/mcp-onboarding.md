@@ -147,8 +147,11 @@ All tools are read-only. The canonical list is the source of truth
   reference/WORM guard blockers across composed graphs, grace-period state,
   `reclaimable`, approval posture (`approval_required`, `approval_mode`
   `none`/`latest`/`quorum`, `approval_quorum`, qualifying sorted
-  `approval_approvers`, `approval_policy_id`, `approval_satisfied`, and latest
-  `approval` decision summary or null), and SHA-256 `plan_digest`;
+  `approval_approvers`, `approval_policy_id`, `approval_policy_version`,
+  `approval_policy_sha256`, `approval_require_signatures`,
+  `approval_allowed_key_refs`, `approval_satisfied`, and latest `approval`
+  decision summary including optional verified signature evidence or null),
+  and SHA-256 `plan_digest`;
   missing jobs return `GC_JOB_NOT_FOUND`, corrupted reclamation state fails
   closed with `GC_JOB_RECLAMATION_CONFLICT`; no writes, approval recording,
   reclamation execution, or deletion
@@ -164,7 +167,8 @@ All tools are read-only. The canonical list is the source of truth
   immutable GC job reclamation approval decision history for `job_id`
   (current job summary, `approval_version`, and decision records with
   execution version, plan digest, approver, `approved`/`rejected` decision,
-  optional note, and recorded timestamp); missing jobs return
+  optional note, optional signature evidence `{key_ref, algorithm, signature,
+  payload_sha256}`, and recorded timestamp); missing jobs return
   `GC_JOB_NOT_FOUND`, corrupted approval state fails closed with
   `GC_JOB_RECLAMATION_CONFLICT`; approval recording is an API-only write
   (`POST /v1/time-aware/gc-jobs/{jobId}/reclamation-approvals`,
@@ -195,11 +199,13 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   `ADVISORY_NOT_FOUND`; no writes
 - `registry.list_policy_packages` — read-only list of registered policy
   packages sorted by `policy_version` (artifact URN/digest, created_by/at,
-  optional description, `shapes_format`, shapes document, and normalized
-  `gates` — `null` when the envelope is unreadable; audit/readiness
+  optional description, `shapes_format`, shapes document, normalized `gates`
+  — `null` when the envelope is unreadable — and optional normalized
+  `reclamation_approval` rule metadata — `null` when absent/unreadable;
   configuration only, never gate execution); no writes
 - `registry.get_policy_package` — read-only inspection of one policy package
-  by exact `policy_version`; missing packages return
+  by exact `policy_version` including normalized `gates` and optional
+  `reclamation_approval` rule metadata; missing packages return
   `POLICY_PACKAGE_NOT_FOUND`; no writes or gate execution
 - `registry.simulate_policy_package` — read-only dry-run of one exact
   `policy_version` against 1..25 `publication_urns`: per-target `found`,

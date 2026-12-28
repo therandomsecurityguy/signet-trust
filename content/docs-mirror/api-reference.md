@@ -731,10 +731,16 @@ Policy packages:
   legacy JSON document fields): the seven boolean gates default to `false` when
   undeclared and `required_ontology_version` is the exact string or `null`.
   `gates` is `null` when the CAS envelope is missing, corrupt, or fails its
-  digest check, so unreadable policies never appear gate-free. This is declared
-  policy configuration for audit/readiness only; it does not execute gates or
-  replace per-version `gate-hints`. Every listed field is present in the
-  normalized shape.
+  digest check, so unreadable policies never appear gate-free. Policy
+  registration also accepts optional top-level `reclamation_approval` metadata
+  for both formats (`{ quorum: 1..10, require_signed_approvals?,
+  allowed_approver_key_refs? }`); `allowed_approver_key_refs` requires
+  `require_signed_approvals: true`, contains 1..64 unique non-empty key refs,
+  and is normalized sorted. Reads expose normalized `reclamation_approval`
+  (`{ quorum, require_signed_approvals, allowed_approver_key_refs? }`) or
+  `null` when absent/unreadable; unreadable policy rules fail closed for GC job
+  binding. This is declared policy configuration for audit/readiness only; it
+  does not execute publication gates or replace per-version `gate-hints`.
 
 Policy dry-run and publish-time hints:
 
@@ -1045,7 +1051,9 @@ Policy packages come in two authoring formats, selected with
   format. Lifecycle gates (`require_human_review`, `require_validation`,
   `require_signature`, `require_trusted_publisher`,
   `require_build_provenance`, `require_sbom`, `require_pqc_signature`,
-  `required_ontology_version`) live inside the shapes document. The gate
+  `required_ontology_version`) live inside the shapes document; optional
+  `reclamation_approval` rule metadata is top-level envelope metadata for both
+  formats. The gate
   declaration is mirrored onto the policy's graph artifact node so later CAS
   corruption cannot silently remove the gate. Replaying an identical
   registration is idempotent and repairs that mirror on an artifact node that
@@ -2177,13 +2185,18 @@ guard blockers across the time-aware and registry graphs, grace-period state,
 byte totals, a SHA-256 `plan_digest`, and approval posture
 (`approval_required`, `approval_mode` `none`/`latest`/`quorum`,
 `approval_quorum`, qualifying sorted `approval_approvers`,
-`approval_policy_id`, `approval_satisfied`, and the latest `approval` decision
-summary or null); already-reclaimed jobs remain readable. GC jobs created with
+`approval_policy_id`, `approval_policy_version`, `approval_policy_sha256`,
+`approval_require_signatures`, `approval_allowed_key_refs`,
+`approval_satisfied`, and the latest `approval` decision summary or null;
+signed approval summaries include `signature: { key_ref, algorithm,
+signature, payload_sha256, verified }`); already-reclaimed jobs remain
+readable. GC jobs created with
 `reclamation_approval_required: true` opt into an approval gate:
 `POST /v1/time-aware/gc-jobs/{jobId}/reclamation-approvals` (authenticated
 `time-aware:write`, audited) accepts strict `{ author, decision,
-expected_execution_version, expected_plan_digest, note? }` (`decision` is
-`approved` or `rejected`), requires a completed approval-gated job, a current
+expected_execution_version, expected_plan_digest, note?, signature? }`
+(`decision` is `approved` or `rejected`; `signature` is strict `{ key_ref,
+algorithm, signature }`), requires a completed approval-gated job, a current
 reclaimable plan preview with matching execution version and plan digest, and
 an approver distinct from the GC job author. Decisions are stored as immutable
 versioned `GC_JOB_RECLAMATION_APPROVAL` records
@@ -2200,14 +2213,34 @@ most recent decision for the current execution version + plan digest is
 approver removes their approval, quorum satisfaction requires at least
 `approval_quorum` qualifying approvers, and exact replay of an approver's
 current matching decision returns `changed:false` even when other approvers
-have acted since. GC job creation can instead bind
+have acted since. GC job creation can bind
 `reclamation_approval_policy_id` to a named deployment policy from
 `GC_RECLAMATION_APPROVAL_POLICIES` (`{"<policy-id>":{"quorum":1..10,
-"description?":"..."}}`); the resolved quorum and policy id are snapshotted
-into job properties (policies validate at boot, unknown ids fail 409
-`GC_JOB_CREATE_CONFLICT`, and policy id cannot be combined with an explicit
-quorum or `reclamation_approval_required=false`). Stale digest/version,
-self-approval, non-opted jobs, and concurrent conflicts fail 409
+"description?":"..."}}`) or bind `reclamation_approval_policy_version` to a
+registered policy package carrying `reclamation_approval` metadata; the
+resolved quorum (and for policy packages the policy version, digest,
+signature requirement, and allowed key refs) is snapshotted into job
+properties. Unknown/deployment-policy ids or missing/unreadable/no-rule policy
+packages fail 409 `GC_JOB_CREATE_CONFLICT`; policy binding cannot combine with
+explicit quorum, `reclamation_approval_required=false`, another policy binding,
+or a conflicting `reclamation_approval_require_signatures: false`. Per-job
+`reclamation_approval_require_signatures: true` can require signatures on
+direct or deployment-policy gates (and cannot be set without an approval
+gate). When signatures are required, approvals must carry verified signature
+evidence; missing signatures fail 409
+`GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_REQUIRED`, untrusted/disallowed/bad
+signatures fail 409 `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_INVALID`, and reusing
+another approver's signing key for the same plan fails 409
+`GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_CONFLICT`. Clients sign the UTF-8 JCS
+canonical JSON object `{ type: "signet.gc-reclamation-approval.v1", job_id,
+author, decision, expected_execution_version, expected_plan_digest, note? }`
+with a currently trusted key (`base64:` or `hex:` signature encoding);
+stored approval records carry `signature: { key_ref, algorithm, signature,
+payload_sha256 }`. Preview/reclaim re-verify signatures (historical rotation
+allowed within key windows; revocation invalidates immediately), enforce any
+policy `allowed_approver_key_refs`, and require distinct signing keys across
+distinct qualifying quorum approvers. Stale digest/version, self-approval,
+non-opted jobs, and concurrent conflicts fail 409
 `GC_JOB_RECLAMATION_CONFLICT`, non-eligible plans fail 409
 `GC_RECLAMATION_BLOCKED`. Approvals become stale automatically when a replan
 or partial/failed reclamation retry changes the preview digest or execution
@@ -2372,6 +2405,9 @@ Common codes:
 - `TAG_TARGET_COMMIT_NOT_FOUND` / `WORKSPACE_BASE_COMMIT_NOT_FOUND` / `COMMIT_PARENT_NOT_FOUND` / `COMMIT_MANIFEST_NOT_FOUND` / `RETENTION_ROOT_COMMIT_NOT_FOUND` / `RETENTION_ROOT_BLOB_NOT_FOUND` — time-aware authoring create references a missing or wrong-type target (404)
 - `WORKSPACE_EXPIRY_INVALID` — workspace `expires_at` is empty, over 100 chars, or not ISO-like (400)
 - `WORKSPACE_EXPIRY_CONFLICT` — workspace expiry transition is missing a valid `expires_at` or the expiry time has not been reached (409)
+- `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_REQUIRED` — approval-gated job requires signed approval evidence but none was supplied (409)
+- `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_INVALID` — approval signature is malformed, untrusted/expired/revoked, disallowed by the policy allowlist, or fails cryptographic verification (409)
+- `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_CONFLICT` — approval signing key is already bound to another approver for the same execution version + plan digest (409)
 - `AUTH_UNAUTHENTICATED` — missing/invalid bearer token (401)
 - `AUTH_FORBIDDEN` — authenticated but not allowed (403)
 - `*_NOT_FOUND` — entity not found (404)
