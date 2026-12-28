@@ -30,6 +30,7 @@ These docs are the human-readable overview layer for **Signet**.
 - supply-chain security model (publish → resolve → execute → operate, PQC posture): `supply-chain-model.md`
 - signed webhook revocation delivery (subscriptions, HMAC verification, durable retries/replay): `webhook-delivery.md`
 - opt-in TUF-style root/targets metadata (threshold roles, optional snapshot/timestamp chain and mirrors role, consistent-snapshot layout, bounded delegations, pinned bootstrap, immutable versions): `tuf-metadata.md`
+- cross-backend persistent time-aware/reclamation validation pack: `backend-validation-pack.md`
 - PQC-native signatures decision record: `pqc-native-design.md`
 - verification conformance corpus: `../security/verification-vectors/README.md`
 - policy template library (incl. the recommended `pqc-required` gate): `policy-templates/README.md`

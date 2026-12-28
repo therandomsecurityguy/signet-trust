@@ -2115,24 +2115,43 @@ physical blob reclamation extends this seam: `GET
 candidate blobs (excluding tombstoned `reclaimed_at` nodes), blocker and CAS
 guard blockers across the time-aware and registry graphs, grace-period state,
 byte totals, a SHA-256 `plan_digest`, and approval posture
-(`approval_required`, `approval_satisfied`, and the latest `approval` decision
+(`approval_required`, `approval_mode` `none`/`latest`/`quorum`,
+`approval_quorum`, qualifying sorted `approval_approvers`,
+`approval_policy_id`, `approval_satisfied`, and the latest `approval` decision
 summary or null); already-reclaimed jobs remain readable. GC jobs created with
-`reclamation_approval_required: true` opt into a two-person approval gate:
+`reclamation_approval_required: true` opt into an approval gate:
 `POST /v1/time-aware/gc-jobs/{jobId}/reclamation-approvals` (authenticated
 `time-aware:write`, audited) accepts strict `{ author, decision,
 expected_execution_version, expected_plan_digest, note? }` (`decision` is
-`approved` or `rejected`), requires a completed approval-opted job, a current
+`approved` or `rejected`), requires a completed approval-gated job, a current
 reclaimable plan preview with matching execution version and plan digest, and
 an approver distinct from the GC job author. Decisions are stored as immutable
 versioned `GC_JOB_RECLAMATION_APPROVAL` records
 (`urn:sg:gc-job-reclamation-approval:<encoded-job-id>:v<n>`) through a
-crash-safe pending claim; exact latest-decision replay returns `changed:false`.
-Stale digest/version, self-approval, non-opted jobs, and concurrent conflicts
-fail 409 `GC_JOB_RECLAMATION_CONFLICT`, non-eligible plans fail 409
-`GC_RECLAMATION_BLOCKED`. Approval version N+1 supersedes the prior decision
-(latest decision wins), and an approval becomes stale automatically when a
-replan or partial/failed reclamation retry changes the preview digest or
-execution version. `GET /v1/time-aware/gc-jobs/{jobId}/reclamation-approvals`
+crash-safe pending claim. A job created with only
+`reclamation_approval_required: true` keeps legacy latest-decision mode
+(`approval_mode: latest`, `approval_quorum: 1`): the latest decision supersedes
+earlier ones, and exact latest-decision replay returns `changed:false`. A job
+created with `reclamation_approval_required: true` and
+`reclamation_approval_quorum: 1..10` uses per-approver quorum mode
+(`approval_mode: quorum`): `approval_approvers` lists distinct approvers whose
+most recent decision for the current execution version + plan digest is
+`approved` (and who differ from the job author); a later rejection by that
+approver removes their approval, quorum satisfaction requires at least
+`approval_quorum` qualifying approvers, and exact replay of an approver's
+current matching decision returns `changed:false` even when other approvers
+have acted since. GC job creation can instead bind
+`reclamation_approval_policy_id` to a named deployment policy from
+`GC_RECLAMATION_APPROVAL_POLICIES` (`{"<policy-id>":{"quorum":1..10,
+"description?":"..."}}`); the resolved quorum and policy id are snapshotted
+into job properties (policies validate at boot, unknown ids fail 409
+`GC_JOB_CREATE_CONFLICT`, and policy id cannot be combined with an explicit
+quorum or `reclamation_approval_required=false`). Stale digest/version,
+self-approval, non-opted jobs, and concurrent conflicts fail 409
+`GC_JOB_RECLAMATION_CONFLICT`, non-eligible plans fail 409
+`GC_RECLAMATION_BLOCKED`. Approvals become stale automatically when a replan
+or partial/failed reclamation retry changes the preview digest or execution
+version. `GET /v1/time-aware/gc-jobs/{jobId}/reclamation-approvals`
 returns `{ gc_job, approval_version, approvals }` version-ascending (missing
 jobs 404 `GC_JOB_NOT_FOUND`; corrupt history 409
 `GC_JOB_RECLAMATION_CONFLICT`). `POST
@@ -2161,8 +2180,9 @@ reclaimed job returns `changed:false`; stale/version/concurrent conflicts fail
 `GC_RECLAMATION_BLOCKED`, confirmation mismatch fails 400
 `GC_RECLAMATION_CONFIRMATION_REQUIRED`, approval-gated reclaim without a
 matching current `approved` decision (or when the reclaiming author equals the
-approver) fails 409 `GC_RECLAMATION_APPROVAL_REQUIRED`, and execute/replan on
-a reclaimed job fail 409 `GC_JOB_RECLAIMED_CONFLICT`. `GET
+approver or any qualifying approver) fails 409
+`GC_RECLAMATION_APPROVAL_REQUIRED`, and execute/replan on a reclaimed job fail
+409 `GC_JOB_RECLAIMED_CONFLICT`. `GET
 /v1/time-aware/gc-jobs/{jobId}/reclamations` returns version-sorted immutable
 attempts (missing job 404 `GC_JOB_NOT_FOUND`; corrupt history 409
 `GC_JOB_RECLAMATION_CONFLICT`). Only candidate `ARTIFACT_BLOB` bytes are
@@ -2182,7 +2202,10 @@ Read-only approval decision history is exposed through MCP
 and the webapp `/retention` approval-history panel. Approval decision
 recording (`POST /v1/time-aware/gc-jobs/{jobId}/reclamation-approvals`) and
 reclamation execution (`POST /v1/time-aware/gc-jobs/{jobId}/reclaim`) remain
-API-only.
+API-only. A reusable cross-backend persistence/conformance pack covering this
+flow across in-memory, JSON-file, D1/SQLite, live SPARQL, and serialized
+write-gate compositions is documented in
+[`docs/backend-validation-pack.md`](backend-validation-pack.md).
 
 The time-aware read GETs listed above (`/commits`, `/refs`,
 `/refs/{refName}/history`, `/tags`, `/workspaces`, `/workspaces/{workspaceId}`,
