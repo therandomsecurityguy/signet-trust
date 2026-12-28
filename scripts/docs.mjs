@@ -44,6 +44,7 @@ export const DOC_GROUPS = [
       ["mcp-onboarding", "MCP onboarding", "Connecting AI agents to the read-only MCP gateway."],
       ["mcp-data-access", "MCP data access", "The approved data-access gateway: queries, tables, bounded sampling."],
       ["fuseki-query-pack", "Fuseki query pack", "Ready-to-run SPARQL queries for the graph backend."],
+      ["backend-validation-pack", "Backend validation pack", "Reusable cross-backend persistence/conformance pack for time-aware GC reclamation."],
       ["webhook-delivery", "Webhook delivery", "Signed governance event delivery with HMAC verification and replay."],
       ["connector-expansion", "Connector expansion", "Pinot, Kafka, and Kinesis data connectors."],
     ],
