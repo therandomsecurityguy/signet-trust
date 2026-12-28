@@ -19,20 +19,28 @@ The scenario covers:
    plus a workspace with past `expires_at` explicitly transitioned to terminal
    `expired` (must not block GC and must persist its v1→v2 history)
 2. an unreferenced candidate blob node
-3. a GC job bound to a named approval policy (`pack-quorum`) snapshotting
-   `reclamation_approval_required=true`, `reclamation_approval_quorum=2`, and
-   `reclamation_approval_policy_id=pack-quorum`
+3. a GC job bound to a policy-package approval rule (`pack-quorum-policy/v1`,
+   resolved through the injected policy-package resolver) snapshotting
+   `reclamation_approval_required=true`, `reclamation_approval_quorum=2`,
+   `reclamation_approval_policy_version`, `reclamation_approval_policy_sha256`,
+   `reclamation_approval_require_signatures=true`, and sorted
+   `reclamation_approval_allowed_key_refs`
 4. deterministic preview candidates, protected-blob exclusion, approval-mode
-   posture, plan digest, and expired-workspace non-blocking
-5. distinct-approver approval quorum: first approval leaves the gate
-   unsatisfied and blocks reclaim; second distinct approval satisfies it;
-   exact per-approver replay is idempotent
+   posture (including signature requirement, allowlist, and policy snapshot),
+   plan digest, and expired-workspace non-blocking
+5. distinct-approver signed approval quorum: each approval carries an Ed25519
+   detached signature verified by the injected key resolver; first approval
+   leaves the gate unsatisfied and blocks reclaim; second distinct approval
+   satisfies it; preview exposes verified signature evidence; exact per-approver
+   replay is idempotent
 6. guarded physical deletion: candidate blob bytes are removed, protected bytes
    remain digest-verified, and the job becomes terminal `reclaimed`
 7. immutable execution, reclamation, and approval history reads
 8. optional reopen: a fresh core over a reopened adapter must read the same
    job status, histories, retention root, manifest, expired workspace/history,
-   and byte-retention state
+   persisted signed approval evidence (still verifying cryptographically; the
+   reclaimed plan digest naturally makes prior approvals stale), and
+   byte-retention state
 
 ## Backends exercised
 
