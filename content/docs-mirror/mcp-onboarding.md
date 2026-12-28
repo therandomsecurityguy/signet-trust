@@ -91,8 +91,9 @@ All tools are read-only. The canonical list is the source of truth
   pointer history for `ref_name` (current ref summary and `pointer_version`
   plus version-ascending `history` snapshots; optional temporal filters over
   snapshot metadata and target commit visibility; missing refs return
-  `REF_NOT_FOUND`); ref moves are API-only writes (`POST
-  /v1/time-aware/refs/{refName}/move`, `time-aware:write`); no writes
+  `REF_NOT_FOUND`); ref creation and moves are API-only writes (`POST
+  /v1/time-aware/refs` and `/v1/time-aware/refs/{refName}/move`,
+  `time-aware:write`); no writes
 - `registry.list_tags` / `registry.get_tag` — read-only tag summaries (optional
   `commit_urn` and temporal filters over pointer metadata and target commit
   visibility) and tag detail for `tag_name` (optional temporal filters) with
@@ -108,7 +109,8 @@ All tools are read-only. The canonical list is the source of truth
   temporal filters over snapshot metadata and base commit visibility; missing
   workspaces return `WORKSPACE_NOT_FOUND`); workspace lifecycle transitions are
   API-only writes (`POST /v1/time-aware/workspaces/{workspaceId}/transition`,
-  `time-aware:write`); no writes
+  `time-aware:write`; workspace creation is also API-only `POST
+  /v1/time-aware/workspaces`); no writes
 - `registry.list_artifact_manifests` — read-only list of time-aware artifact
   manifest summaries; no writes
 - `registry.get_artifact_manifest` — read-only artifact manifest detail for
@@ -171,7 +173,9 @@ Time-aware tools mirror the API `TIME_AWARE_*` graph/CAS configuration
 (`TIME_AWARE_GRAPH_BACKEND`, `TIME_AWARE_GRAPH_STATE_FILE`,
 `TIME_AWARE_SPARQL_*`, `TIME_AWARE_OBJECTS_DIR`); point MCP at the same
 time-aware state as the API (shared state file/SPARQL) or reads will see an
-empty store. Creation, draft-workspace (whose optional body fields include
+empty store. Manifest-first authoring creation (`POST
+/v1/time-aware/manifests`, `/commits`, `/retention-roots`, `/refs`, `/tags`,
+`/workspaces`), draft-workspace (whose optional body fields include
 `transaction_time`/`valid_from`/`valid_to`), workspace-lifecycle transition,
 ref-move, GC-execution, and GC-replan routes remain API-only.
 

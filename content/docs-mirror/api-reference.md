@@ -1957,20 +1957,26 @@ it never changes claim metadata, trust, certification, or read gates.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/v1/time-aware/commits` | List commits |
+| POST | `/v1/time-aware/commits` | Create a commit with referenced parents/manifests (`time-aware:write`) |
 | GET | `/v1/time-aware/commits/{commitId}` | Get commit |
 | GET | `/v1/time-aware/refs` | List refs |
+| POST | `/v1/time-aware/refs` | Create a ref pointer to a commit with v1 history (`time-aware:write`) |
 | GET | `/v1/time-aware/refs/{refName}` | Get ref |
 | GET | `/v1/time-aware/refs/{refName}/history` | Read version-sorted append-only ref pointer history |
 | POST | `/v1/time-aware/refs/{refName}/move` | Move a ref to a commit with optimistic version + append-only history (`time-aware:write`) |
 | GET | `/v1/time-aware/tags` | List tags |
+| POST | `/v1/time-aware/tags` | Create a tag pointer to a commit (`time-aware:write`) |
 | GET | `/v1/time-aware/tags/{tagName}` | Get tag |
 | GET | `/v1/time-aware/workspaces` | List workspaces |
+| POST | `/v1/time-aware/workspaces` | Create an active workspace based on a commit with v1 history (`time-aware:write`) |
 | GET | `/v1/time-aware/workspaces/{workspaceId}` | Get workspace |
 | GET | `/v1/time-aware/workspaces/{workspaceId}/history` | Read version-sorted append-only workspace lifecycle history |
 | POST | `/v1/time-aware/workspaces/{workspaceId}/transition` | Transition workspace lifecycle with optimistic version + append-only history (`time-aware:write`) |
 | GET | `/v1/time-aware/manifests` | List artifact manifests |
+| POST | `/v1/time-aware/manifests` | Create an artifact manifest with inline blobs (`time-aware:write`) |
 | GET | `/v1/time-aware/manifests/{manifestId}` | Get artifact manifest details (manifest, blobs, including commits) |
 | GET | `/v1/time-aware/retention-roots` | List retention roots |
+| POST | `/v1/time-aware/retention-roots` | Create a retention root over referenced commits/blobs (`time-aware:write`) |
 | GET | `/v1/time-aware/retention-roots/{rootId}/analysis` | Retention analysis |
 | GET | `/v1/time-aware/retention-roots/{rootId}/gc-plan` | GC plan preview |
 | GET | `/v1/time-aware/gc-jobs` | List GC jobs |
@@ -1987,14 +1993,55 @@ it never changes claim metadata, trust, certification, or read gates.
 | POST | `/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` | Create draft workspace |
 | GET | `/v1/graph/subgraph` | Read graph subgraph |
 
-REF, TAG, and WORKSPACE nodes carry optional first-class temporal metadata:
-`transaction_time`, `valid_from`, and `valid_to` (ISO-like datetimes of at most
-100 characters; when both bounds are present `valid_from` must precede
-`valid_to`). Empty/over-length/non-ISO temporal values and invalid windows
-return `400 TIME_AWARE_TEMPORAL_INVALID` (wrong JSON types remain schema
-`VALIDATION_ERROR`). `POST
-/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` accepts these
-optional fields alongside `owner`/`expires_at`/`promotion_path`. Pointer list
+Manifest-first authoring writes (`POST /v1/time-aware/manifests`,
+`/commits`, `/retention-roots`, `/refs`, `/tags`, and `/workspaces`) require
+authentication and `time-aware:write`, are audited on allow and deny paths,
+and accept strict JSON bodies (unknown fields return 400 `VALIDATION_ERROR`).
+Each returns `{ <resource>, created }` with `201` on creation and `200` on an
+exact idempotent replay; re-creating the same id/name with different
+state returns 409 (`MANIFEST_CREATE_CONFLICT`, `COMMIT_CREATE_CONFLICT`,
+`RETENTION_ROOT_CREATE_CONFLICT`, `REF_CREATE_CONFLICT`,
+`TAG_CREATE_CONFLICT`, `WORKSPACE_CREATE_CONFLICT`). Bodies:
+
+- manifests: `{ manifest_id, author, artifact_blobs: [{ content, encoding:
+  "utf8" | "base64", media_type?, original_path? }] }` (1..100 blobs,
+  content ≤1,000,000 characters, valid base64 when `encoding: "base64"`);
+  blobs are stored in the time-aware CAS and linked by `sg:containsBlob`;
+  replay checks manifest id/author and the contained blob URN set
+- commits: `{ commit_id, author, message, parent_commit_urns?, manifest_urns?,
+  ontology_version?, validation_rules_version?, transaction_time?,
+  valid_from?, valid_to? }`; referenced parents must be commits (404
+  `COMMIT_PARENT_NOT_FOUND`) and referenced manifests must exist (404
+  `COMMIT_MANIFEST_NOT_FOUND`)
+- retention roots: `{ root_id, root_kind, description?, commit_urns?,
+  blob_urns? }`; referenced commits/blobs must exist (404
+  `RETENTION_ROOT_COMMIT_NOT_FOUND` / `RETENTION_ROOT_BLOB_NOT_FOUND`);
+  replay checks both property equality and kept-commit/blob edge sets
+- refs: `{ ref_name, commit_urn, author, transaction_time?, valid_from?,
+  valid_to? }`; target must be an existing commit (404
+  `REF_TARGET_COMMIT_NOT_FOUND`); creation appends a v1 `POINTER_HISTORY`
+  `create` snapshot
+- tags: `{ tag_name, commit_urn, author, immutable_reason?,
+  transaction_time?, valid_from?, valid_to? }`; target must be an existing
+  commit (404 `TAG_TARGET_COMMIT_NOT_FOUND`)
+- workspaces: `{ workspace_id, base_commit_urn, owner, expires_at?,
+  promotion_path?, transaction_time?, valid_from?, valid_to? }`; base must be
+  an existing commit (404 `WORKSPACE_BASE_COMMIT_NOT_FOUND`); creation records
+  active/v1 workspace properties and a v1 `POINTER_HISTORY` `create` snapshot
+
+Authored records are immediately visible through the existing time-aware read
+GETs, MCP tools, SDK methods, CLI commands, and read-only webapp pages; these
+write endpoints remain API-only.
+
+REF, TAG, WORKSPACE, and COMMIT nodes carry optional first-class temporal
+metadata: `transaction_time`, `valid_from`, and `valid_to` (ISO-like datetimes
+of at most 100 characters; when both bounds are present `valid_from` must
+precede `valid_to`). Empty/over-length/non-ISO temporal values and invalid
+windows return `400 TIME_AWARE_TEMPORAL_INVALID` (wrong JSON types remain
+schema `VALIDATION_ERROR`). `POST /v1/time-aware/commits`, `/refs`, `/tags`,
+`/workspaces`, and
+`/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` accept these
+optional temporal fields alongside their resource fields. Pointer list
 and detail reads require both the pointer node and its target/base commit to
 match the temporal query (detail reads return 404 when hidden and filter target
 commit parents by the query); commit-detail linked pointers, retention-root
@@ -2269,9 +2316,10 @@ call on invalid input; renders manifest blobs/including commits, GC job
 retention roots, execution snapshots, candidate/guard blockers, plan digest,
 grace state, reclamation attempts, and approval decisions; fail-soft sections;
 no create, execute, replan, approval recording, reclaim, delete, or draft
-controls). Creation, execution, replanning, approval recording, reclamation
-execution, ref-move, workspace-transition, and draft routes
-(`POST /v1/time-aware/*`) remain API-only.
+controls). Authoring creation (manifest, commit, retention root, ref, tag,
+workspace), execution, replanning, approval recording, reclamation execution,
+ref-move, workspace-transition, and draft routes (`POST /v1/time-aware/*`)
+remain API-only.
 
 The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):
@@ -2305,9 +2353,10 @@ Common codes:
 - `REVALIDATION_JOB_MODE_INVALID` — invalid revalidation job mode (400)
 - `REVALIDATION_JOB_ID_RESERVED` — manual revalidation job uses the reserved automatic `ontology-impact-` prefix (400; direct core calls; API schema returns `VALIDATION_ERROR`)
 - `ONTOLOGY_IMPACT_NOT_EVALUATED` — ontology-impact job execution could not evaluate or pin a stable current impact snapshot (409; claim released back to planned)
-- `TIME_AWARE_TEMPORAL_INVALID` — invalid time-aware pointer temporal metadata content/size or window (400; wrong JSON types remain `VALIDATION_ERROR`)
+- `TIME_AWARE_TEMPORAL_INVALID` — invalid time-aware commit/pointer temporal metadata content/size or window (400; wrong JSON types remain `VALIDATION_ERROR`)
 - `REF_MOVE_CONFLICT` — ref move `expected_version` mismatch, concurrent advance, conflicting history transition, or conflicting legacy baseline (409)
-- `REF_TARGET_COMMIT_NOT_FOUND` — ref move target commit does not exist (404)
+- `REF_TARGET_COMMIT_NOT_FOUND` — ref create or move target commit does not exist (404)
+- `TAG_TARGET_COMMIT_NOT_FOUND` / `WORKSPACE_BASE_COMMIT_NOT_FOUND` / `COMMIT_PARENT_NOT_FOUND` / `COMMIT_MANIFEST_NOT_FOUND` / `RETENTION_ROOT_COMMIT_NOT_FOUND` / `RETENTION_ROOT_BLOB_NOT_FOUND` — time-aware authoring create references a missing or wrong-type target (404)
 - `AUTH_UNAUTHENTICATED` — missing/invalid bearer token (401)
 - `AUTH_FORBIDDEN` — authenticated but not allowed (403)
 - `*_NOT_FOUND` — entity not found (404)
