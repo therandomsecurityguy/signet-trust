@@ -109,8 +109,10 @@ All tools are read-only. The canonical list is the source of truth
   temporal filters over snapshot metadata and base commit visibility; missing
   workspaces return `WORKSPACE_NOT_FOUND`); workspace lifecycle transitions are
   API-only writes (`POST /v1/time-aware/workspaces/{workspaceId}/transition`,
-  `time-aware:write`; workspace creation is also API-only `POST
-  /v1/time-aware/workspaces`); no writes
+  `time-aware:write`; `active`→`promoted`/`abandoned`/expiry-guarded `expired`,
+  with `expires_at` validated ISO-like ≤100 and `expired` requiring elapsed
+  expiry via `WORKSPACE_EXPIRY_CONFLICT`; workspace creation is also API-only
+  `POST /v1/time-aware/workspaces`); no writes
 - `registry.list_artifact_manifests` — read-only list of time-aware artifact
   manifest summaries; no writes
 - `registry.get_artifact_manifest` — read-only artifact manifest detail for

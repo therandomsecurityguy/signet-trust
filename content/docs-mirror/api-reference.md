@@ -1971,7 +1971,7 @@ it never changes claim metadata, trust, certification, or read gates.
 | POST | `/v1/time-aware/workspaces` | Create an active workspace based on a commit with v1 history (`time-aware:write`) |
 | GET | `/v1/time-aware/workspaces/{workspaceId}` | Get workspace |
 | GET | `/v1/time-aware/workspaces/{workspaceId}/history` | Read version-sorted append-only workspace lifecycle history |
-| POST | `/v1/time-aware/workspaces/{workspaceId}/transition` | Transition workspace lifecycle with optimistic version + append-only history (`time-aware:write`) |
+| POST | `/v1/time-aware/workspaces/{workspaceId}/transition` | Transition workspace lifecycle (`promoted`/`abandoned`/expiry-guarded `expired`) with optimistic version + append-only history (`time-aware:write`) |
 | GET | `/v1/time-aware/manifests` | List artifact manifests |
 | POST | `/v1/time-aware/manifests` | Create an artifact manifest with inline blobs (`time-aware:write`) |
 | GET | `/v1/time-aware/manifests/{manifestId}` | Get artifact manifest details (manifest, blobs, including commits) |
@@ -2026,8 +2026,10 @@ state returns 409 (`MANIFEST_CREATE_CONFLICT`, `COMMIT_CREATE_CONFLICT`,
   commit (404 `TAG_TARGET_COMMIT_NOT_FOUND`)
 - workspaces: `{ workspace_id, base_commit_urn, owner, expires_at?,
   promotion_path?, transaction_time?, valid_from?, valid_to? }`; base must be
-  an existing commit (404 `WORKSPACE_BASE_COMMIT_NOT_FOUND`); creation records
-  active/v1 workspace properties and a v1 `POINTER_HISTORY` `create` snapshot
+  an existing commit (404 `WORKSPACE_BASE_COMMIT_NOT_FOUND`); `expires_at` must
+  be an ISO-like datetime of at most 100 characters (400
+  `WORKSPACE_EXPIRY_INVALID`); creation records active/v1 workspace properties
+  and a v1 `POINTER_HISTORY` `create` snapshot
 
 Authored records are immediately visible through the existing time-aware read
 GETs, MCP tools, SDK methods, CLI commands, and read-only webapp pages; these
@@ -2041,7 +2043,9 @@ windows return `400 TIME_AWARE_TEMPORAL_INVALID` (wrong JSON types remain
 schema `VALIDATION_ERROR`). `POST /v1/time-aware/commits`, `/refs`, `/tags`,
 `/workspaces`, and
 `/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` accept these
-optional temporal fields alongside their resource fields. Pointer list
+optional temporal fields alongside their resource fields. Workspaces also
+accept optional `expires_at` (ISO-like ≤100 characters; invalid values return
+`400 WORKSPACE_EXPIRY_INVALID`). Pointer list
 and detail reads require both the pointer node and its target/base commit to
 match the temporal query (detail reads return 404 when hidden and filter target
 commit parents by the query); commit-detail linked pointers, retention-root
@@ -2078,15 +2082,22 @@ re-links) a `baseline` v1 snapshot, rejecting a conflicting existing baseline
 with 409 `REF_MOVE_CONFLICT`.
 Response: `{ ref, pointer_version, moved, history_entry }`.
 
-Workspaces carry an explicit lifecycle status (`active`/`promoted`/`abandoned`)
-and version (`status`, `pointer_version`, defaulting to `active`/1 for legacy
-nodes); new workspaces and drafts record a `create` v1 `POINTER_HISTORY`
-snapshot linked via `sg:hasPointerHistory`. `POST
+Workspaces carry an explicit lifecycle status
+(`active`/`promoted`/`abandoned`/`expired`) and version (`status`,
+`pointer_version`, defaulting to `active`/1 for legacy nodes); new workspaces
+and drafts record a `create` v1 `POINTER_HISTORY` snapshot linked via
+`sg:hasPointerHistory`, and `expires_at` is validated as an ISO-like datetime
+of at most 100 characters (invalid values fail 400
+`WORKSPACE_EXPIRY_INVALID`). `POST
 /v1/time-aware/workspaces/{workspaceId}/transition` (authenticated
 `time-aware:write`, audited) accepts `{ status, author, expected_version,
 promotion_path?, transaction_time?, valid_from?, valid_to? }`. Only `active`
-can transition (to `promoted` or `abandoned`); terminal states and same-state
-transitions fail 409 `WORKSPACE_LIFECYCLE_CONFLICT`. The endpoint uses
+can transition (to `promoted`, `abandoned`, or `expired`); terminal states
+(including `expired`) and same-state transitions fail 409
+`WORKSPACE_LIFECYCLE_CONFLICT`. A transition to `expired` requires a valid
+`expires_at` that has been reached; missing/malformed/not-yet-elapsed expiry
+fails 409 `WORKSPACE_EXPIRY_CONFLICT` (exact replay of an applied expiry
+remains idempotent). The endpoint uses
 conditional compare-and-swap on exact prior workspace properties, appends an
 immutable `POINTER_HISTORY` snapshot (`urn:sg:pointer-history:workspace:<encoded-workspace-id>:v<n>`)
 with `previous_status`/`status`, base `target_commit_urn`, resulting
@@ -2106,9 +2117,11 @@ sorted by `pointer_version` ascending with optional `valid_at`/
 `transaction_as_of` filtering of snapshots and base-commit visibility (the
 current workspace summary is returned even when its own current window is
 outside the query). GC plan
-blockers exclude explicit terminal `promoted`/`abandoned` workspaces (legacy
-workspaces without status, and malformed/unknown statuses, still block GC
-fail-safe); closed workspaces remain visible in lists/details/analysis.
+blockers exclude explicit terminal `promoted`/`abandoned`/`expired` workspaces
+(legacy workspaces without status, still-active workspaces whose expiry time
+has passed but were not explicitly transitioned, and malformed/unknown
+statuses still block GC fail-safe); closed workspaces remain visible in
+lists/details/analysis.
 
 `GET /v1/time-aware/refs/{refName}/history` is anonymous/read-only and returns
 `{ ref, pointer_version, history }` sorted by `pointer_version` ascending
@@ -2357,6 +2370,8 @@ Common codes:
 - `REF_MOVE_CONFLICT` — ref move `expected_version` mismatch, concurrent advance, conflicting history transition, or conflicting legacy baseline (409)
 - `REF_TARGET_COMMIT_NOT_FOUND` — ref create or move target commit does not exist (404)
 - `TAG_TARGET_COMMIT_NOT_FOUND` / `WORKSPACE_BASE_COMMIT_NOT_FOUND` / `COMMIT_PARENT_NOT_FOUND` / `COMMIT_MANIFEST_NOT_FOUND` / `RETENTION_ROOT_COMMIT_NOT_FOUND` / `RETENTION_ROOT_BLOB_NOT_FOUND` — time-aware authoring create references a missing or wrong-type target (404)
+- `WORKSPACE_EXPIRY_INVALID` — workspace `expires_at` is empty, over 100 chars, or not ISO-like (400)
+- `WORKSPACE_EXPIRY_CONFLICT` — workspace expiry transition is missing a valid `expires_at` or the expiry time has not been reached (409)
 - `AUTH_UNAUTHENTICATED` — missing/invalid bearer token (401)
 - `AUTH_FORBIDDEN` — authenticated but not allowed (403)
 - `*_NOT_FOUND` — entity not found (404)
