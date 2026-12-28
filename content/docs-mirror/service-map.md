@@ -253,6 +253,7 @@ Current responsibilities:
   - publication envelopes, detached signatures, and verification
   - provenance traversal and audit replay (`GET .../versions/:v/provenance`)
 - expose the first time-aware management-plane operations:
+  - author manifests (inline blobs persisted to CAS), commits (referenced parents/manifests + optional temporal metadata), retention roots (referenced commits/blobs), refs, tags, and workspaces through API-only `POST /v1/time-aware/manifests|commits|retention-roots|refs|tags|workspaces` with strict bounded payloads, idempotent replay/conflict checks, temporal validation, and referenced-target existence validation
   - list commits/refs/tags/workspaces/manifests/retention roots/gc jobs
   - read commit/ref/tag/workspace navigation details with optional temporal visibility filters
   - read artifact manifest details (blobs and including commits) and GC job details (linked retention roots and plan-only execution state)
