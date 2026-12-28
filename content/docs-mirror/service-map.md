@@ -116,14 +116,16 @@ Current responsibilities:
   `registry.list_retention_roots`, `registry.analyze_retention_root`,
   `registry.preview_gc_plan`, `registry.list_gc_jobs`,
   `registry.get_gc_job`, `registry.list_gc_job_executions`,
-  `registry.get_gc_job_reclamation_preview`, and
-  `registry.list_gc_job_reclamations` over the canonical internal time-aware
-  core
+  `registry.get_gc_job_reclamation_preview`,
+  `registry.list_gc_job_reclamations`, and
+  `registry.list_gc_job_reclamation_approvals` over the canonical internal
+  time-aware core
   (optional ISO-like `valid_at`/`transaction_as_of` temporal filters,
   navigation details, manifest detail with blobs/including commits, retention
   reachability, GC plan preview, GC job summary/detail with linked roots,
   version-sorted immutable GC execution history, and read-only GC reclamation
-  preview (including approval posture)/attempt history;
+  preview (including approval posture)/attempt history/approval decision
+  history;
   missing entities return `COMMIT_NOT_FOUND`/`REF_NOT_FOUND`/`TAG_NOT_FOUND`/
   `WORKSPACE_NOT_FOUND`/`RETENTION_ROOT_NOT_FOUND`/
   `ARTIFACT_MANIFEST_NOT_FOUND`/`GC_JOB_NOT_FOUND`; corrupted GC
@@ -261,7 +263,7 @@ Current responsibilities:
   - apply `valid_at` and `transaction_as_of` query operators over pointer metadata and commit-backed time-aware reads
   - analyze retention-root reachability across commit ancestry and artifact manifests
   - preview read-only GC planning sets and blockers from a retention root
-  - create and execute durable GC jobs (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), explicitly replan completed jobs with optimistic execution versions (`POST /v1/time-aware/gc-jobs/:jobId/replan`), read immutable version-sorted execution history (`GET /v1/time-aware/gc-jobs/:jobId/executions`), and perform explicit guarded physical blob reclamation with optional per-job two-person approval (`reclamation_approval_required`; `GET /v1/time-aware/gc-jobs/:jobId/reclamation-preview` with approval posture, `POST /v1/time-aware/gc-jobs/:jobId/reclaim`, `GET /v1/time-aware/gc-jobs/:jobId/reclamations`, `POST|GET /v1/time-aware/gc-jobs/:jobId/reclamation-approvals`; blob bytes only, metadata tombstones retained)
+  - create and execute durable GC jobs (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), explicitly replan completed jobs with optimistic execution versions (`POST /v1/time-aware/gc-jobs/:jobId/replan`), read immutable version-sorted execution history (`GET /v1/time-aware/gc-jobs/:jobId/executions`), and perform explicit guarded physical blob reclamation with optional per-job two-person approval (`reclamation_approval_required`; `GET /v1/time-aware/gc-jobs/:jobId/reclamation-preview` with approval posture, `POST /v1/time-aware/gc-jobs/:jobId/reclaim`, `GET /v1/time-aware/gc-jobs/:jobId/reclamations`, `POST /v1/time-aware/gc-jobs/:jobId/reclamation-approvals` decision writes with read-only `GET` history parity; blob bytes only, metadata tombstones retained)
   - create draft workspace from ref (optional pointer temporal metadata fields)
 - expose the current trust/transparency management-plane operations:
   - trusted public-key create/read/revoke flows with rotation policy
@@ -377,21 +379,21 @@ Current responsibilities:
   `GET /v1/time-aware/manifests`, `/manifests/{manifestId}`, `/retention-roots`,
   `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
   `/gc-jobs`, `/gc-jobs/{jobId}`, `/gc-jobs/{jobId}/executions`,
-  `/gc-jobs/{jobId}/reclamation-preview`, and
-  `/gc-jobs/{jobId}/reclamations`: lists manifests/roots/GC jobs with inspect
-  links plus exact manifest detail (blobs and including commits), GC job detail
-  (linked retention roots and plan-only execution state), the selected GC
-  job's version-sorted execution history panel, read-only reclamation preview
-  (candidates/blockers/guard blockers/plan digest/grace state/approval
-  posture/latest approval decision), and immutable reclamation attempt history;
-  optional
+  `/gc-jobs/{jobId}/reclamation-preview`, `/gc-jobs/{jobId}/reclamations`,
+  and `/gc-jobs/{jobId}/reclamation-approvals`: lists manifests/roots/GC jobs
+  with inspect links plus exact manifest detail (blobs and including commits),
+  GC job detail (linked retention roots and plan-only execution state), the
+  selected GC job's version-sorted execution history panel, read-only
+  reclamation preview (candidates/blockers/guard blockers/plan digest/grace
+  state/approval posture/latest approval decision), immutable reclamation
+  attempt history, and immutable approval decision history; optional
   `valid_at`/`transaction_as_of` (ISO-like ≤100) and
   `root_id`/`manifest_id`/`gc_job_id` (≤500) validated locally with 400 and no
   API call on invalid input; renders root reachability analysis and GC plan
   preview with empty states and clear links preserving other selections;
   failures fail soft with joined/deduped errors and 5xx precedence; no GC job
-  creation/execution/replanning, reclamation execution, deletion, or draft
-  controls
+  creation/execution/replanning, approval recording, reclamation execution,
+  deletion, or draft controls
 - anonymous read-only usage signal and reliability feedback page at `/usage`
   over `GET /v1/usage-signals` and `GET /v1/usage-feedback`: optional exact
   `publication_urn` (≤500) or `artifact_sha256` (64 hex) target plus optional
