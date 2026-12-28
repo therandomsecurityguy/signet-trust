@@ -1976,9 +1976,12 @@ it never changes claim metadata, trust, certification, or read gates.
 | GET | `/v1/time-aware/gc-jobs` | List GC jobs |
 | GET | `/v1/time-aware/gc-jobs/{jobId}` | Get GC job details (job, linked retention roots) |
 | GET | `/v1/time-aware/gc-jobs/{jobId}/executions` | Read version-sorted immutable GC job execution history |
+| GET | `/v1/time-aware/gc-jobs/{jobId}/reclamation-preview` | Read deterministic guarded blob reclamation preview and plan digest |
+| GET | `/v1/time-aware/gc-jobs/{jobId}/reclamations` | Read immutable GC job reclamation attempt history |
 | POST | `/v1/time-aware/gc-jobs` | Create GC job |
 | POST | `/v1/time-aware/gc-jobs/{jobId}/execute` | Execute GC job (records immutable plan-only execution snapshot) |
 | POST | `/v1/time-aware/gc-jobs/{jobId}/replan` | Re-plan completed GC job with optimistic execution version + append-only execution snapshot (`time-aware:write`) |
+| POST | `/v1/time-aware/gc-jobs/{jobId}/reclaim` | Reclaim eligible candidate blob bytes with preview digest + confirmation (`time-aware:write`) |
 | POST | `/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` | Create draft workspace |
 | GET | `/v1/graph/subgraph` | Read graph subgraph |
 
@@ -2104,8 +2107,39 @@ ascending by validating the canonical committed chain `1..execution_version`
 (independent of edge links and with a pending committed snapshot served
 authoritatively instead of stale orphans); corrupted job identity/latest state
 or missing/invalid execution snapshots fail closed with 409
-`GC_JOB_EXECUTION_CONFLICT` (missing job 404 `GC_JOB_NOT_FOUND`). Nothing is
-physically deleted or reclaimed by these routes.
+`GC_JOB_EXECUTION_CONFLICT` (missing job 404 `GC_JOB_NOT_FOUND`). Guarded
+physical blob reclamation extends this seam: `GET
+/v1/time-aware/gc-jobs/{jobId}/reclamation-preview` returns deterministic
+candidate blobs (excluding tombstoned `reclaimed_at` nodes), blocker and CAS
+guard blockers across the time-aware and registry graphs, grace-period state,
+byte totals, and a SHA-256 `plan_digest`; already-reclaimed jobs remain
+readable. `POST /v1/time-aware/gc-jobs/{jobId}/reclaim` (authenticated
+`time-aware:write`, audited) accepts strict `{ author,
+expected_execution_version, expected_plan_digest, confirm_job_id }` (unknown
+fields rejected; `confirm_job_id` must match the job id), requires a completed
+job with elapsed grace period, zero plan blockers and zero CAS reference/WORM
+guard blockers, and a fresh preview digest matching the request. It claims the
+job via exact-property CAS with a frozen `pending_reclamation` snapshot,
+deletes only candidate blob bytes through guarded `ArtifactStore.deleteBySha256`
+(re-assessing references/locks immediately before each store delete; graph and
+object storage are not transactional so serialized writers are recommended),
+marks blob nodes with `reclaimed_at`/`reclaimed_by`/`reclamation_urn`
+tombstones, writes an immutable `GC_JOB_RECLAMATION` attempt record
+(`urn:sg:gc-job-reclamation:<encoded-job-id>:v<n>`) with per-blob outcomes,
+counts and bytes, and finalizes the job as terminal `reclaimed` only when all
+candidates succeeded (`deleted`/`not_found`) or retryable `completed` with
+`last_reclamation_status` on partial/failed attempts. Exact replay on a
+reclaimed job returns `changed:false`; stale/version/concurrent conflicts fail
+409 `GC_JOB_RECLAMATION_CONFLICT`, blocked plans/WORM/references fail 409
+`GC_RECLAMATION_BLOCKED`, confirmation mismatch fails 400
+`GC_RECLAMATION_CONFIRMATION_REQUIRED`, and execute/replan on a reclaimed job
+fail 409 `GC_JOB_RECLAIMED_CONFLICT`. `GET
+/v1/time-aware/gc-jobs/{jobId}/reclamations` returns version-sorted immutable
+attempts (missing job 404 `GC_JOB_NOT_FOUND`; corrupt history 409
+`GC_JOB_RECLAMATION_CONFLICT`). Only candidate `ARTIFACT_BLOB` bytes are
+deleted; commits, manifests, roots, execution/reclamation records, and other
+graph metadata are retained. Reclamation preview/history MCP/SDK/CLI/webapp
+read parity remains follow-up work; reclamation writes are API-only.
 
 The time-aware read GETs listed above (`/commits`, `/refs`,
 `/refs/{refName}/history`, `/tags`, `/workspaces`, `/workspaces/{workspaceId}`,

@@ -255,7 +255,7 @@ Current responsibilities:
   - apply `valid_at` and `transaction_as_of` query operators over pointer metadata and commit-backed time-aware reads
   - analyze retention-root reachability across commit ancestry and artifact manifests
   - preview read-only GC planning sets and blockers from a retention root
-  - create and execute durable, non-destructive GC jobs (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), explicitly replan completed jobs with optimistic execution versions (`POST /v1/time-aware/gc-jobs/:jobId/replan`), and read immutable version-sorted execution history (`GET /v1/time-aware/gc-jobs/:jobId/executions`)
+  - create and execute durable GC jobs (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), explicitly replan completed jobs with optimistic execution versions (`POST /v1/time-aware/gc-jobs/:jobId/replan`), read immutable version-sorted execution history (`GET /v1/time-aware/gc-jobs/:jobId/executions`), and perform explicit guarded physical blob reclamation (`GET /v1/time-aware/gc-jobs/:jobId/reclamation-preview`, `POST /v1/time-aware/gc-jobs/:jobId/reclaim`, `GET /v1/time-aware/gc-jobs/:jobId/reclamations`; blob bytes only, metadata tombstones retained)
   - create draft workspace from ref (optional pointer temporal metadata fields)
 - expose the current trust/transparency management-plane operations:
   - trusted public-key create/read/revoke flows with rotation policy

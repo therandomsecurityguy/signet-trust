@@ -41,6 +41,7 @@ Current in-memory graph model supports:
  - `RETENTION_ROOT`
  - `GC_JOB`
  - `GC_JOB_EXECUTION`
+ - `GC_JOB_RECLAMATION`
 - `HARNESS`
 - `TOOL`
 - `PUBLIC_KEY`
@@ -506,6 +507,7 @@ Current platform objects:
 - `RETENTION_ROOT`
 - `GC_JOB`
 - `GC_JOB_EXECUTION`
+- `GC_JOB_RECLAMATION`
 
 Current interpretation:
 - `Commit`
@@ -528,6 +530,8 @@ Current interpretation:
   - planned reachability analysis or purge workflow
 - `GCJobExecution`
   - immutable versioned plan-only execution snapshot for a GC job (`execute`/`replan`, author, recorded_at, aggregate counts, per-root summaries; linked via `sg:hasGcExecution`)
+- `GCJobReclamation`
+  - immutable versioned physical blob reclamation attempt (`urn:sg:gc-job-reclamation:<encoded-job-id>:v<n>`) recording plan digest, source execution version, author, candidates/results, outcome counts/bytes, and succeeded/partial/failed status; reclaimed `ARTIFACT_BLOB` nodes retain metadata with `reclaimed_at`/`reclaimed_by`/`reclamation_urn` tombstones
 
 Current history/navigation layer:
 - `Commit` can point to one or more parent commits to form a DAG-style lineage seam
@@ -570,7 +574,7 @@ Current temporal query semantics:
   - blockers such as refs/tags/workspaces and overlapping retention roots (explicit `promoted`/`abandoned` workspaces are excluded; legacy/unknown statuses still block fail-safe)
 - current GC planning decision:
   - preview stays ephemeral for now
-  - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording immutable versioned non-destructive `GC_JOB_EXECUTION` `plan_only` snapshots; completed jobs can be explicitly replanned with optimistic `expected_version` (`POST /v1/time-aware/gc-jobs/:jobId/replan`) and history is read at `GET /v1/time-aware/gc-jobs/:jobId/executions`; physical byte reclamation remains an operator-controlled follow-up
+  - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording immutable versioned `GC_JOB_EXECUTION` `plan_only` snapshots; completed jobs can be explicitly replanned with optimistic `expected_version` (`POST /v1/time-aware/gc-jobs/:jobId/replan`) and execution history is read at `GET /v1/time-aware/gc-jobs/:jobId/executions`; governed physical blob reclamation is explicit and API-only (`GET /v1/time-aware/gc-jobs/:jobId/reclamation-preview`, `POST /v1/time-aware/gc-jobs/:jobId/reclaim` with preview digest/confirmation/grace checks, `GET /v1/time-aware/gc-jobs/:jobId/reclamations`), records immutable `GC_JOB_RECLAMATION` attempts, tombstones reclaimed blob metadata, and never deletes graph metadata nodes; reference/WORM guards are re-checked before each delete, with a documented bounded point-in-time race between final scan and object-store delete unless writers are serialized
 
 Current limitation:
 - the API now defaults to a persistent local JSON graph adapter for metadata writes
@@ -584,7 +588,7 @@ Current limitation:
 - keep SQLite operational-only for gateway concerns such as audit/auth cache
 - preserve CAS as the storage mechanism for agent/skill file contents
 - move duplicated agent/skill semantics out of public planes and into shared logic rooted in `service/registry`
-- evolve read-only GC planning and governed plan-only GC jobs/execution history into controlled purge workflows (no bytes are currently deleted or reclaimed)
+- evolve governed blob reclamation toward broader read parity, optional approval workflows, and stricter serialization of concurrent writers (blob bytes are reclaimable now; graph metadata nodes are never deleted)
 - expose manifest-first navigation and commit creation/write semantics through a broader public time-aware management surface
 - extend workspace lifecycle time models with expiry-driven or additional state-machine transitions beyond `active`/`promoted`/`abandoned` when the domain needs them (versioned workspace lifecycle transitions/history are implemented; legacy nodes default to `active`/v1 and capture a baseline on first transition)
 
