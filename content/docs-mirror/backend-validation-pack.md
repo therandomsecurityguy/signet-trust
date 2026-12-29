@@ -1,17 +1,18 @@
-# Cross-Backend Validation Pack
+# Cross-Backend Validation Packs
 
-This document describes the reusable persistent-backend validation pack for
-time-aware GC reclamation.
+This document describes the reusable persistent-backend validation packs:
+time-aware GC reclamation and TUF metadata/client-state persistence.
 
-## Location
+## Locations
 
 - `service/api/tests/support/time-aware-backend-pack.ts`
+- `service/api/tests/support/tuf-backend-pack.ts`
 
-The pack is a test-support module (not production runtime code) that runs a
-single deterministic scenario against any canonical `GraphStore` + CAS
-`ArtifactStore` implementation.
+Each pack is a test-support module (not production runtime code) that runs a
+deterministic scenario against any canonical `GraphStore` + CAS `ArtifactStore`
+implementation.
 
-## What it validates
+## Time-aware GC reclamation pack
 
 The scenario covers:
 
@@ -42,33 +43,58 @@ The scenario covers:
    reclaimed plan digest naturally makes prior approvals stale), and
    byte-retention state
 
+## TUF metadata/client-state pack
+
+The TUF scenario covers:
+
+1. consistent-snapshot root bootstrap with paired snapshot/timestamp and
+   mirrors roles, plus targets, mirrors, snapshot, and timestamp publication
+   with immutable version claims and CAS-backed metadata bytes
+2. status verification of every role (`root_valid`, `targets_valid`,
+   `snapshot_valid`, `timestamp_valid`, `mirrors_valid`) and consistent-snapshot
+   layout reads (`1.root.json`, `1.targets.json`, `1.snapshot.json`,
+   `1.timestamp.json`, `1.mirrors.json`, and unversioned `timestamp.json`)
+3. owner-scoped client-state custody revision 1 with canonical CAS snapshot
+   digests for the initial root/targets/snapshot/timestamp state
+4. dual-threshold root rotation (old and new root signatures) to version 2 and
+   reissuing targets, mirrors, snapshot, and timestamp under the new root so
+   every role validates again
+5. client-state update to revision 2, clear to tombstone revision 3, stale
+   expected-revision conflict, and recreate at revision 4 with the updated
+   canonical CAS snapshot
+6. optional reopen: fresh TUF/client-state services over a reopened graph read
+   the same valid status, current and historical metadata versions,
+   consistent-snapshot layout documents, client-state record/state, CAS state
+   bytes, and optimistic-concurrency conflict behavior
+
 ## Backends exercised
 
 - **In-memory baseline** — `service/api/tests/unit/time-aware-backend-pack.test.ts`
-- **JSON-file graph + reopen** — same test file; state file is reopened through
-  a fresh `JsonFileGraphStore`
-- **D1 graph lane via file-backed SQLite + reopen** — same test file; the
+  and `service/api/tests/unit/tuf-backend-pack.test.ts`
+- **JSON-file graph + reopen** — same test files; state files are reopened
+  through fresh `JsonFileGraphStore` instances
+- **D1 graph lane via file-backed SQLite + reopen** — same test files; the
   D1-shaped `D1ClientLike` seam runs real SQLite SQL through `D1GraphStore`
-- **Serialized write-gate composition** — same test file; the pack runs through
-  `GraphWriteGate` (in-process baseline), plus
+- **Serialized write-gate composition** — same test files; both packs run
+  through `GraphWriteGate` (in-process baseline), plus
   `service/api/tests/unit/sql-graph-write-lease.test.ts` covers the opt-in
   SQL/SQLite-backed distributed lease across independent connections and the
   API `WRITE_GATE_LEASE_ENABLED` wiring (including fail-closed timeout while a
   lease is held externally); the Cloudflare API Worker test exercises the same
   lease path over the real D1 binding (`wrangler.api.toml` enables it)
 - **Live SPARQL** — `service/api/tests/e2e/api-sparql-live.test.ts` (the
-  `service/api e2e (live SPARQL against Fuseki)` CI job) runs the same pack
+  `service/api e2e (live SPARQL against Fuseki)` CI job) runs both packs
   directly over `SparqlGraphStore` against Fuseki and clears the dataset before
-  and after
+  and after each run
 
 ## Running
 
 ```bash
 # always-on in-memory, JSON-file, D1/SQLite, and write-gate pack tests
 cd service/api
-npm test -- tests/unit/time-aware-backend-pack.test.ts
+npm test -- tests/unit/time-aware-backend-pack.test.ts tests/unit/tuf-backend-pack.test.ts
 
-# live SPARQL pack (requires a reachable Fuseki dataset)
+# live SPARQL packs (requires a reachable Fuseki dataset)
 ENABLE_LIVE_SPARQL_E2E=1 \
 REGISTRY_SPARQL_QUERY_URL=http://localhost:3030/registry/sparql \
 REGISTRY_SPARQL_UPDATE_URL=http://localhost:3030/registry/update \
@@ -79,12 +105,15 @@ npm run test:live-sparql
 
 ## Boundaries
 
-- The pack assumes an isolated/empty graph store for its fixture IDs; the live
-  SPARQL test clears the shared dataset around its run.
-- The D1 test verifies `D1GraphStore` SQL semantics through a real SQLite engine
-  and the shared `D1ClientLike` seam; it does not replace the Cloudflare
+- Both packs assume isolated/empty graph stores for their fixture IDs; the live
+  SPARQL tests clear the shared dataset around their runs.
+- The D1 tests verify `D1GraphStore` SQL semantics through a real SQLite engine
+  and the shared `D1ClientLike` seam; they do not replace the Cloudflare
   workerd binding tests under `platform/cloudflare/tests/`.
 - The JSON-file and D1 runs verify persistence across a reopened adapter
-  instance; the in-memory check is a baseline only.
-- The pack is a conformance scenario, not a load/performance benchmark or a
-  substitute for the focused unit/API suites.
+  instance; the in-memory checks are baselines only.
+- The TUF pack uses Ed25519 role keys with explicit `require_pqc: false` to
+  focus on persistence; PQC threshold enforcement and all supported key schemes
+  are covered by the focused TUF suites.
+- The packs are conformance scenarios, not load/performance benchmarks or
+  substitutes for the focused unit/API suites.
