@@ -216,17 +216,19 @@ deployments is the `pqc-required.ttl` policy template. Hybrid signing
 choice, not a wire format — the existing multi-signature machinery handles
 it unchanged.
 
-TUF metadata role keys also support ML-DSA-65 (`ml-dsa-65`, FIPS 204) across
-the registry core and all client verifiers, alongside Ed25519 and ECDSA
-P-256/P-384. TUF verification requires PQC-only thresholds by default
+TUF metadata role keys also support ML-DSA-44/65/87 (`ml-dsa-44`,
+`ml-dsa-65`, `ml-dsa-87`, FIPS 204) across the registry core and all client
+verifiers, alongside Ed25519, Ed448, ECDSA P-256/P-384, and RSA-PSS SHA-256
+(`rsassa-pss-sha256`). TUF verification requires PQC-only thresholds by default
 (`TUF_REQUIRE_PQC` default true server-side, `requirePqc`/`require_pqc`
 default true in SDK helpers, and CLI default): each role threshold—including
-both old and new root thresholds during rotation—must be met by valid
-ML-DSA-65 signatures alone (classical signatures are still verified/reported
-but do not count; insufficient PQC fails closed with
-`TUF_PQC_THRESHOLD_NOT_MET`). Classical TUF keys/signatures remain available
-only through explicit opt-outs (`TUF_REQUIRE_PQC=false`, `requirePqc: false` /
-`require_pqc=False`, or CLI `--allow-classical`) for interoperability/testing.
+both old and new root thresholds during rotation—must be met by valid ML-DSA
+(FIPS 204) signatures alone (ML-DSA-44/65/87 all count as PQC; classical
+signatures are still verified/reported but do not count; insufficient PQC
+fails closed with `TUF_PQC_THRESHOLD_NOT_MET`). Classical TUF keys/signatures
+remain available only through explicit opt-outs (`TUF_REQUIRE_PQC=false`,
+`requirePqc: false` / `require_pqc=False`, or CLI `--allow-classical`) for
+interoperability/testing.
 This does not change publication/certification gates and does not make
 transparency, witness, or transport surfaces PQC.
 
@@ -314,10 +316,10 @@ Honest boundaries:
   copies, hash-prefixed targets, downgrade refusal), bounded delegated targets
   metadata (delegation keys/thresholds, path or path-hash-prefix scopes,
   nested roles, terminating semantics, exact snapshot role-set bindings),
-  Ed25519/P-256/P-384/ML-DSA-65 role keys with PQC-required threshold
-  enforcement by default (`requirePqc`/`require_pqc` default true,
-  `TUF_REQUIRE_PQC` default true; explicit classical opt-outs via false or CLI
-  `--allow-classical`),
+  Ed25519/Ed448/P-256/P-384/RSA-PSS/ML-DSA-44/65/87 role keys with
+  PQC-required threshold enforcement by default
+  (`requirePqc`/`require_pqc` default true, `TUF_REQUIRE_PQC` default true;
+  explicit classical opt-outs via false or CLI `--allow-classical`),
   out-of-band digest-pinned bootstrap, monotonic
   immutable versions, dual-threshold root rotation, expiry/root-binding checks,
   full root→targets→snapshot→timestamp chain enforcement for target reads when
