@@ -63,7 +63,14 @@ The model covers four control points, in the order content moves through them:
   keyless` exchanges the workflow's GitHub OIDC identity at Fulcio, signs the
   prepared candidate bytes, and publishes in one request (optional
   `--certify`, optional Rekor upload); see
-  `docs/runbooks/keyless-publishing.md`. Rekor anchoring is verified when
+  `docs/runbooks/keyless-publishing.md`. The same keyless trust policy also
+  covers GC reclamation approval signatures: a `signature: { keyless_bundle }`
+  is verified over the canonical approval payload at submission (live-clock
+  certificate validity), its canonical bundle JSON is stored in the
+  time-aware CAS, and preview/reclaim re-verify it anchored at the recorded
+  approval time; the verified identity becomes `key_ref` for allowlist and
+  distinct-signer checks (`registry-operator sign gc-approval-keyless`).
+  Rekor anchoring is verified when
   configured (`KEYLESS_REKOR_PUBLIC_KEY`/`_LOG_ID`): signed entry timestamps
   are checked against the log's public key whenever present, inclusion proofs
   + checkpoints additionally when present, the hashedrekord entry must be

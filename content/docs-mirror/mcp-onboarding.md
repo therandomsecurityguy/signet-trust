@@ -182,7 +182,8 @@ All tools are read-only. The canonical list is the source of truth
   (current job summary, `approval_version`, and decision records with
   execution version, plan digest, approver, `approved`/`rejected` decision,
   optional note, optional signature evidence `{key_ref, algorithm, signature,
-  payload_sha256}`, and recorded timestamp); missing jobs return
+  payload_sha256}` plus optional keyless `{identity, issuer, bundle_sha256}`,
+  and recorded timestamp); missing jobs return
   `GC_JOB_NOT_FOUND`, corrupted approval state fails closed with
   `GC_JOB_RECLAMATION_CONFLICT`; approval recording is an API-only write
   (`POST /v1/time-aware/gc-jobs/{jobId}/reclamation-approvals`,
