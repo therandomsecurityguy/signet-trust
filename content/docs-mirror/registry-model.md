@@ -83,14 +83,24 @@ each backend. The JSON-file backend serializes writes within one store instance,
 as before; sharing one JSON state file across independent processes is not an
 atomic multi-writer deployment and remains outside the supported model.
 
-The API composition root additionally shares one in-process `GraphWriteGate`
-between the wrapped registry and time-aware graphs and CAS stores: every
-wrapped graph mutation and CAS `put` acquires a shared mutation slot, while
+The API composition root additionally shares one `GraphWriteGate` between the
+wrapped registry and time-aware graphs and CAS stores: every wrapped graph
+mutation and CAS `put` acquires a shared in-process mutation slot, while
 guarded reclamation deletion acquires an exclusive slot around its reference/
 WORM re-check and store delete. This serializes overlapping in-process writers
-against deletion; independent API processes, Worker isolates, direct
-out-of-band writers, and non-transactional backends remain outside that fence
-and still need external serialization or storage-level fencing.
+against deletion.
+
+For cooperating independent API processes or Worker isolates sharing one SQL
+database (SQLite, Postgres, or D1), opt-in `WRITE_GATE_LEASE_ENABLED=true`
+back the gate with an exclusive `write_gate_leases` table lease
+(`WRITE_GATE_LEASE_KEY`, `WRITE_GATE_LEASE_TTL_MS`,
+`WRITE_GATE_LEASE_ACQUIRE_TIMEOUT_MS`, `WRITE_GATE_LEASE_RETRY_MS`):
+acquire/renew/release are atomic owner-checked SQL statements, leases renew by
+heartbeat while a write runs, and acquisition times out fail-closed. This
+serializes all cooperating wrapped writers and guarded deletion across
+processes/isolates. Direct out-of-band storage writers, non-transactional
+backends, and lease TTL/clock assumptions remain outside that fence and still
+need storage-level fencing or transactional guarantees.
 
 Current relationships include:
 - agent defined by artifact
@@ -590,7 +600,7 @@ Current temporal query semantics:
   - blockers such as refs/tags/workspaces and overlapping retention roots (explicit `promoted`/`abandoned`/`expired` workspaces are excluded; legacy/unknown statuses and unexpired/not-yet-transitioned active workspaces still block fail-safe)
 - current GC planning decision:
   - preview stays ephemeral for now
-  - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording immutable versioned `GC_JOB_EXECUTION` `plan_only` snapshots; completed jobs can be explicitly replanned with optimistic `expected_version` (`POST /v1/time-aware/gc-jobs/:jobId/replan`) and execution history is read at `GET /v1/time-aware/gc-jobs/:jobId/executions`; governed physical blob reclamation is explicit and API-only for writes (`POST /v1/time-aware/gc-jobs/:jobId/reclaim` with preview digest/confirmation/grace checks), with optional per-job approval (`reclamation_approval_required` legacy latest-decision gate, `reclamation_approval_quorum: 1..10` distinct-approver quorum, a named `reclamation_approval_policy_id` resolved from boot-validated `GC_RECLAMATION_APPROVAL_POLICIES` with quorum snapshotted into job properties, or a registered policy-package `reclamation_approval_policy_version` rule with quorum/signature-requirement/allowed-key/policy-digest snapshot plus optional per-job `reclamation_approval_require_signatures`; API-only `POST /v1/time-aware/gc-jobs/:jobId/reclamation-approvals` decision writes accepting optional canonical-JCS signed approval evidence (trusted-key signatures or keyless/Fulcio bundles; keyless bundles stored in time-aware CAS with identity/issuer/bundle-digest metadata and re-verified anchored at the recorded approval time) and read-only `GET` history, digest/execution-version bound immutable `GC_JOB_RECLAMATION_APPROVAL` decisions, per-approver latest-decision semantics in quorum mode, signature re-verification on preview/reclaim with allowed-key/identity and distinct-signer enforcement and trusted-key revocation fail-closed behavior, approver separation from job author and every qualifying reclaiming author, stale-approval invalidation on replan/retry), an in-process `GraphWriteGate` serializing wrapped registry/time-aware graph mutations and CAS puts with guarded deletion (external/multi-process/isolate writer fencing remains future work), read-only preview/history/approval-history parity across MCP/SDK/CLI/webapp (`GET /v1/time-aware/gc-jobs/:jobId/reclamation-preview` including approval posture, `/reclamations`, and `/reclamation-approvals`), opt-in TS/Python SDK + CLI write commands over the API-only GC POST routes, immutable `GC_JOB_RECLAMATION` attempts, tombstoned reclaimed blob metadata, and graph metadata nodes never deleted; reference/WORM guards are re-checked before each delete, with a documented bounded point-in-time race between final scan and object-store delete unless writers are serialized
+  - `GC_JOB` is now a durable management-plane seam: jobs are created and executed over HTTP (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`), recording immutable versioned `GC_JOB_EXECUTION` `plan_only` snapshots; completed jobs can be explicitly replanned with optimistic `expected_version` (`POST /v1/time-aware/gc-jobs/:jobId/replan`) and execution history is read at `GET /v1/time-aware/gc-jobs/:jobId/executions`; governed physical blob reclamation is explicit and API-only for writes (`POST /v1/time-aware/gc-jobs/:jobId/reclaim` with preview digest/confirmation/grace checks), with optional per-job approval (`reclamation_approval_required` legacy latest-decision gate, `reclamation_approval_quorum: 1..10` distinct-approver quorum, a named `reclamation_approval_policy_id` resolved from boot-validated `GC_RECLAMATION_APPROVAL_POLICIES` with quorum snapshotted into job properties, or a registered policy-package `reclamation_approval_policy_version` rule with quorum/signature-requirement/allowed-key/policy-digest snapshot plus optional per-job `reclamation_approval_require_signatures`; API-only `POST /v1/time-aware/gc-jobs/:jobId/reclamation-approvals` decision writes accepting optional canonical-JCS signed approval evidence (trusted-key signatures or keyless/Fulcio bundles; keyless bundles stored in time-aware CAS with identity/issuer/bundle-digest metadata and re-verified anchored at the recorded approval time) and read-only `GET` history, digest/execution-version bound immutable `GC_JOB_RECLAMATION_APPROVAL` decisions, per-approver latest-decision semantics in quorum mode, signature re-verification on preview/reclaim with allowed-key/identity and distinct-signer enforcement and trusted-key revocation fail-closed behavior, approver separation from job author and every qualifying reclaiming author, stale-approval invalidation on replan/retry), a `GraphWriteGate` serializing wrapped registry/time-aware graph mutations and CAS puts with guarded deletion (in-process by default; opt-in `WRITE_GATE_LEASE_ENABLED` adds a SQL/D1 `write_gate_leases` exclusive lease with heartbeat renewal for cooperating API processes/Worker isolates, while direct out-of-band writers and non-transactional storage still need storage-level fencing), read-only preview/history/approval-history parity across MCP/SDK/CLI/webapp (`GET /v1/time-aware/gc-jobs/:jobId/reclamation-preview` including approval posture, `/reclamations`, and `/reclamation-approvals`), opt-in TS/Python SDK + CLI write commands over the API-only GC POST routes, immutable `GC_JOB_RECLAMATION` attempts, tombstoned reclaimed blob metadata, and graph metadata nodes never deleted; reference/WORM guards are re-checked before each delete, with a documented bounded point-in-time race between final scan and object-store delete unless writers are serialized
 
 Current limitation:
 - the API now defaults to a persistent local JSON graph adapter for metadata writes
@@ -604,7 +614,7 @@ Current limitation:
 - keep SQLite operational-only for gateway concerns such as audit/auth cache
 - preserve CAS as the storage mechanism for agent/skill file contents
 - move duplicated agent/skill semantics out of public planes and into shared logic rooted in `service/registry`
-- evolve governed blob reclamation with distributed/external writer fencing beyond the in-process `GraphWriteGate` (blob bytes are reclaimable now; policy-package-backed approval rules and signed approval evidence are implemented; graph metadata nodes are never deleted); see `docs/backend-validation-pack.md` for the cross-backend persistence pack
+- evolve governed blob reclamation with storage-level fencing for direct out-of-band writers and non-transactional backends beyond the shared `GraphWriteGate` (which now supports an opt-in SQL/D1 exclusive lease for cooperating API processes/Worker isolates; blob bytes are reclaimable now; policy-package-backed approval rules and signed approval evidence are implemented; graph metadata nodes are never deleted); see `docs/backend-validation-pack.md` for the cross-backend persistence pack
 - extend workspace lifecycle with additional state-machine transitions beyond `active`/`promoted`/`abandoned`/`expired` when the domain needs them (expiry-validated `expires_at`, explicit expiry-guarded terminal `expired` transitions/history, terminal GC exclusion, and opt-in scheduled/bounded expiry sweeps are implemented; legacy nodes default to `active`/v1 and capture a baseline on first transition)
 - extend opt-in web UI write controls beyond the read-only pages when the workflow requires them (manifest-first diff views, API-only authoring/GC writes, and opt-in TS/Python SDK + CLI write commands are implemented)
 

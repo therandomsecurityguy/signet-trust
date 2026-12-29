@@ -63,7 +63,19 @@ that owns Terraform state and applies them.
 - Database lane: `DATABASE_URL` accepts `postgres://`/`postgresql://` (RDS),
   `file:` (SQLite, local dev), or `d1://<account_id>/<database_id>` (Cloudflare
   D1 — API token from `charts/signet/SECRETS.md`; migrations apply as atomic
-  batches). Postgres TLS: the RDS instance chains to a **regional** CA
+  batches). Multi-replica API / Worker-isolate writer coordination: opt-in
+  `WRITE_GATE_LEASE_ENABLED=true` adds an exclusive SQL/D1 `write_gate_leases`
+  lease (heartbeat renewed, fail-closed acquire timeout) around wrapped
+  registry/time-aware graph mutations, CAS puts, and guarded reclamation
+  deletion; tune `WRITE_GATE_LEASE_KEY` (default
+  `signet:graph-write-gate`), `WRITE_GATE_LEASE_TTL_MS` (default 30000),
+  `WRITE_GATE_LEASE_ACQUIRE_TIMEOUT_MS` (default 30000), and
+  `WRITE_GATE_LEASE_RETRY_MS` (default 25). Direct out-of-band storage writers
+  and non-transactional backends still require storage-level fencing. On the
+  chart set these under `api.env` (for example
+  `api.env.WRITE_GATE_LEASE_ENABLED: "true"`); the Cloudflare api POC enables
+  the D1-backed lease in `platform/cloudflare/wrangler.api.toml`. Postgres TLS:
+  the RDS instance chains to a **regional** CA
   (`Amazon RDS us-west-2 Root CA RSA2048 G1`) that public trust stores do not
   know, so verified TLS needs the region bundle: set
   `database.sslRootCert.enabled: true` (bundles `us-west-2-bundle.pem`, mounts

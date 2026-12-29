@@ -50,7 +50,12 @@ The scenario covers:
 - **D1 graph lane via file-backed SQLite + reopen** — same test file; the
   D1-shaped `D1ClientLike` seam runs real SQLite SQL through `D1GraphStore`
 - **Serialized write-gate composition** — same test file; the pack runs through
-  `GraphWriteGate`
+  `GraphWriteGate` (in-process baseline), plus
+  `service/api/tests/unit/sql-graph-write-lease.test.ts` covers the opt-in
+  SQL/SQLite-backed distributed lease across independent connections and the
+  API `WRITE_GATE_LEASE_ENABLED` wiring (including fail-closed timeout while a
+  lease is held externally); the Cloudflare API Worker test exercises the same
+  lease path over the real D1 binding (`wrangler.api.toml` enables it)
 - **Live SPARQL** — `service/api/tests/e2e/api-sparql-live.test.ts` (the
   `service/api e2e (live SPARQL against Fuseki)` CI job) runs the same pack
   directly over `SparqlGraphStore` against Fuseki and clears the dataset before
