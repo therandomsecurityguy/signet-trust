@@ -164,6 +164,18 @@ img, svg { vertical-align: middle; }
 .nav-github:hover { opacity: 0.7; }
 .on-dark .nav-github { color: var(--cream); }
 
+.nav-github-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 1px;
+  padding-left: 9px;
+  border-left: 1px solid currentColor;
+  letter-spacing: 0.08em;
+  opacity: 0.75;
+}
+.nav-github-stars[hidden] { display: none; }
+
 .nav-toggle {
   display: none;
   margin-left: auto;
