@@ -668,6 +668,10 @@ seam, mirroring `prepare-publication`:
    tlog evidence). Bundle verification is server-side; the SDK/CLI reproduce
    the verdict from the server's `keyless` block plus a local digest re-hash
    (`registry-operator sign provenance-keyless` runs the whole CI flow).
+   The same keyless trust policy also verifies GC reclamation approval
+   `signature: { keyless_bundle }` submissions (see the GC reclamation
+   approval contract above; `registry-operator sign gc-approval-keyless` runs
+   that CI flow).
 
 Validation report artifacts (linked via `sg:validatedBy`) carry an `rdf`
 block: `format: "jsonld"`, a `sh:ValidationReport` document mapping each
@@ -2219,14 +2223,16 @@ byte totals, a SHA-256 `plan_digest`, and approval posture
 `approval_require_signatures`, `approval_allowed_key_refs`,
 `approval_satisfied`, and the latest `approval` decision summary or null;
 signed approval summaries include `signature: { key_ref, algorithm,
-signature, payload_sha256, verified }`); already-reclaimed jobs remain
-readable. GC jobs created with
+signature, payload_sha256, verified }` plus optional `keyless: { identity,
+issuer, bundle_sha256 }` for keyless approvals); already-reclaimed jobs
+remain readable. GC jobs created with
 `reclamation_approval_required: true` opt into an approval gate:
 `POST /v1/time-aware/gc-jobs/{jobId}/reclamation-approvals` (authenticated
 `time-aware:write`, audited) accepts strict `{ author, decision,
 expected_execution_version, expected_plan_digest, note?, signature? }`
-(`decision` is `approved` or `rejected`; `signature` is strict `{ key_ref,
-algorithm, signature }`), requires a completed approval-gated job, a current
+(`decision` is `approved` or `rejected`; `signature` is either strict
+`{ key_ref, algorithm, signature }` or strict `{ keyless_bundle }`),
+requires a completed approval-gated job, a current
 reclaimable plan preview with matching execution version and plan digest, and
 an approver distinct from the GC job author. Decisions are stored as immutable
 versioned `GC_JOB_RECLAMATION_APPROVAL` records
@@ -2264,12 +2270,24 @@ another approver's signing key for the same plan fails 409
 `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_CONFLICT`. Clients sign the UTF-8 JCS
 canonical JSON object `{ type: "signet.gc-reclamation-approval.v1", job_id,
 author, decision, expected_execution_version, expected_plan_digest, note? }`
-with a currently trusted key (`base64:` or `hex:` signature encoding);
-stored approval records carry `signature: { key_ref, algorithm, signature,
-payload_sha256 }`. Preview/reclaim re-verify signatures (historical rotation
-allowed within key windows; revocation invalidates immediately), enforce any
-policy `allowed_approver_key_refs`, and require distinct signing keys across
-distinct qualifying quorum approvers. Stale digest/version, self-approval,
+with a currently trusted key (`base64:` or `hex:` signature encoding) or
+with a keyless/Fulcio sigstore bundle (`signature: { keyless_bundle }`)
+verified against the configured `KEYLESS_*` trust policy (trusted roots,
+allowed OIDC issuers/subjects, optional Rekor trust; live-clock certificate
+validity required at submission, and tlog-carrying bundles fail closed when
+Rekor trust is not configured). Stored approval records carry `signature:
+{ key_ref, algorithm, signature, payload_sha256 }` for trusted-key approvals
+or the same fields plus `keyless: { identity, issuer, bundle_sha256 }` for
+keyless approvals; the canonical keyless bundle JSON is stored in the
+time-aware CAS and the verified certificate identity is recorded as `key_ref`.
+Preview/reclaim re-verify signatures (trusted-key historical rotation allowed
+within key windows with revocation invalidating immediately; keyless bundles
+re-verified from CAS anchored at the recorded approval time, never the wall
+clock), enforce any policy `allowed_approver_key_refs` (matched against the
+key ref or keyless identity), and require distinct signing keys/identities
+across distinct qualifying quorum approvers. `registry-operator sign
+gc-approval-keyless` performs the Fulcio signing flow and submits the
+approval. Stale digest/version, self-approval,
 non-opted jobs, and concurrent conflicts fail 409
 `GC_JOB_RECLAMATION_CONFLICT`, non-eligible plans fail 409
 `GC_RECLAMATION_BLOCKED`. Approvals become stale automatically when a replan
@@ -2460,8 +2478,8 @@ Common codes:
 - `WORKSPACE_EXPIRY_INVALID` — workspace `expires_at` is empty, over 100 chars, or not ISO-like (400)
 - `WORKSPACE_EXPIRY_CONFLICT` — workspace expiry transition is missing a valid `expires_at` or the expiry time has not been reached (409)
 - `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_REQUIRED` — approval-gated job requires signed approval evidence but none was supplied (409)
-- `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_INVALID` — approval signature is malformed, untrusted/expired/revoked, disallowed by the policy allowlist, or fails cryptographic verification (409)
-- `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_CONFLICT` — approval signing key is already bound to another approver for the same execution version + plan digest (409)
+- `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_INVALID` — approval signature or keyless bundle is malformed, untrusted/expired/revoked, disallowed by the policy allowlist, or fails cryptographic verification (409)
+- `GC_JOB_RECLAMATION_APPROVAL_SIGNATURE_CONFLICT` — approval signing key or keyless identity is already bound to another approver for the same execution version + plan digest (409)
 - `AUTH_UNAUTHENTICATED` — missing/invalid bearer token (401)
 - `AUTH_FORBIDDEN` — authenticated but not allowed (403)
 - `*_NOT_FOUND` — entity not found (404)

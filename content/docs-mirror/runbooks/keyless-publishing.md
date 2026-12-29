@@ -113,3 +113,38 @@ the registry-witnessed attach time; `registry-operator verify provenance
 `keyless` block; the digest re-hash stays local). Provenance signatures do
 not participate in certification gates — they are audit evidence, and a
 `stale` verdict is expected once the trail grows.
+
+## Keyless GC reclamation approvals
+
+`registry-operator sign gc-approval-keyless` signs a GC reclamation approval
+decision with the same CI identity and submits the decision in one request:
+
+```yaml
+steps:
+  - name: Approve GC reclamation keylessly
+    run: |
+      npx @signet-registry/operator sign gc-approval-keyless \
+        --job-id gc-release-42 \
+        --author "$GITHUB_ACTOR" \
+        --decision approved \
+        --expected-execution-version 1 \
+        --expected-plan-digest "$PLAN_DIGEST" \
+        --api-token "$REGISTRY_API_TOKEN"
+```
+
+- The canonical JCS payload is `{ type:
+  "signet.gc-reclamation-approval.v1", job_id, author, decision,
+  expected_execution_version, expected_plan_digest, note? }`.
+- The registry verifies the bundle over those bytes against the same
+  `KEYLESS_*` trust policy with live-clock certificate validity, stores the
+  canonical bundle JSON in the time-aware CAS, and records the verified
+  identity/issuer plus `keyless.bundle_sha256` on the approval signature
+  evidence.
+- Preview and reclaim re-verify the stored bundle anchored at the recorded
+  approval time (never the wall clock), matching the historical-verification
+  behavior of signed publication/provenance records. The verified identity is
+  recorded as `key_ref` for `allowed_approver_key_refs` and distinct-signer
+  checks across quorum approvers.
+- `--fulcio-url`, `--rekor-url`, and `--oidc-token` work as in the other
+  keyless commands; tlog-carrying bundles fail closed unless Rekor trust is
+  configured. `--note` is optional.
