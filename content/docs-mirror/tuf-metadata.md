@@ -124,34 +124,46 @@ readable, and reissuing binds it to the current root.
   - Targeted publication evidence remains exact: every top-level or delegated
     target record binds a frozen Signet publication envelope and its
     implementation-artifact digest set.
-- Ed25519, ECDSA P-256/P-384, and ML-DSA-65 keys in TUF wire format:
-  `ed25519`, `ecdsa-sha2-nistp256` (SHA-256 signatures),
-  `ecdsa-sha2-nistp384` (SHA-384 signatures), and `ml-dsa-65` (keytype and
-  scheme both `ml-dsa-65`; FIPS 204 pure ML-DSA-65 signatures with no
-  pre-hash, exactly 3309 signature bytes). ECDSA and ML-DSA-65 public keys are
-  canonical SPKI PEM keys: ECDSA curves must match the declared scheme, and
-  ML-DSA-65 keys must parse as ML-DSA-65 with re-exported canonical SPKI DER
-  equal to the decoded PEM DER. ECDSA signatures require strict canonical DER
-  with per-curve integer bounds (33-byte P-256, 49-byte P-384 integers; at
-  most 72/104 signature bytes). ML-DSA-65 requires Node >= 24 / OpenSSL >= 3.5
-  on TypeScript surfaces and `cryptography >= 50` on Python; unsupported
-  runtimes fail closed. Key IDs are SHA-256 of the canonical complete key
-  object and public-material reuse detection spans curves and algorithms.
+- Ed25519, Ed448, ECDSA P-256/P-384, RSA-PSS SHA-256, and ML-DSA-44/65/87
+  keys in TUF wire format:
+  `ed25519` (raw 32-byte lowercase-hex public key, 64-byte signature),
+  `ed448` (keytype and scheme `ed448`, raw 57-byte lowercase-hex public key,
+  114-byte pure Ed448 signature),
+  `ecdsa-sha2-nistp256` (SHA-256 signatures),
+  `ecdsa-sha2-nistp384` (SHA-384 signatures),
+  `rsassa-pss-sha256` (keytype `rsa`; canonical SPKI PEM public key with a
+  2048–8192-bit modulus; RSASSA-PSS with SHA-256/MGF1-SHA-256 and
+  digest-length salt; signature exactly the modulus byte length), and
+  `ml-dsa-44` / `ml-dsa-65` / `ml-dsa-87` (keytype and scheme matching each
+  variant; FIPS 204 pure ML-DSA signatures with no pre-hash, exactly
+  2420/3309/4627 signature bytes). ECDSA, RSA, and ML-DSA public keys are
+  canonical SPKI PEM keys: ECDSA curves must match the declared scheme, RSA
+  moduli must be 2048–8192 bits, and ML-DSA keys must parse as the declared
+  variant with re-exported canonical SPKI DER equal to the decoded PEM DER.
+  ECDSA signatures require strict canonical DER with per-curve integer bounds
+  (33-byte P-256, 49-byte P-384 integers; at most 72/104 signature bytes).
+  Ed448 and ML-DSA-44/65/87 signature byte lengths are enforced exactly. ML-DSA
+  and Ed448 require Node >= 24 / OpenSSL >= 3.5 on TypeScript surfaces and
+  `cryptography >= 50` on Python; unsupported runtimes fail closed. Key IDs
+  are SHA-256 of the canonical complete key object and public-material reuse
+  detection spans curves and algorithms.
 - PQC-required threshold policy by default (`requirePqc` / `require_pqc`
   default true, deployment `TUF_REQUIRE_PQC` default true): every role threshold
   verification — root, targets, delegated targets, snapshot, timestamp,
   mirrors, and both old/new root thresholds during rotation — must be met by
-  valid ML-DSA-65 signatures alone. Classical signatures are still verified and
-  reported, and any invalid signature still fails closed, but classical
-  signatures do not count toward a threshold; insufficient ML-DSA-65 signatures
-  fail with `TUF_PQC_THRESHOLD_NOT_MET` (409 on TUF API writes). Explicit
-  opt-outs are `requirePqc: false` / `require_pqc=False`, CLI
-  `--allow-classical`, or `TUF_REQUIRE_PQC=false` for interoperability/testing.
-  Classical-only roots/metadata fail closed by default (reads that require
-  verification fail with `TUF_PQC_THRESHOLD_NOT_MET`, status reports invalid
-  posture). Because the old-root threshold is also enforced, an existing
-  classical deployment must rotate and reissue all roles with ML-DSA-65 keys
-  before relying on the default policy (or explicitly opt out while migrating).
+  valid ML-DSA (FIPS 204) signatures alone (ML-DSA-44, ML-DSA-65, or
+  ML-DSA-87; all three variants count toward the PQC threshold). Classical
+  signatures (Ed25519, Ed448, ECDSA, RSA-PSS) are still verified and reported,
+  and any invalid signature still fails closed, but classical signatures do
+  not count toward a threshold; insufficient ML-DSA signatures fail with
+  `TUF_PQC_THRESHOLD_NOT_MET` (409 on TUF API writes). Explicit opt-outs are
+  `requirePqc: false` / `require_pqc=False`, CLI `--allow-classical`, or
+  `TUF_REQUIRE_PQC=false` for interoperability/testing. Classical-only
+  roots/metadata fail closed by default (reads that require verification fail
+  with `TUF_PQC_THRESHOLD_NOT_MET`, status reports invalid posture). Because
+  the old-root threshold is also enforced, an existing classical deployment
+  must rotate and reissue all roles with ML-DSA keys before relying on the
+  default policy (or explicitly opt out while migrating).
   This policy does not change publication `require_pqc_signature` gates or make
   transparency/witness/Fulcio/Rekor/TLS/OIDC surfaces post-quantum.
 - Out-of-band root bootstrap pinned to the exact request bytes; TUF
@@ -236,9 +248,10 @@ readable, and reissuing binds it to the current root.
   verification against a pinned root (root threshold/expiry, root-configured
   mirrors role, mirrors threshold/root binding/expiry bounds, and optional
   previous mirrors progression with byte-identical replay); every offline
-  verifier and verified fetch/update/refresh helper requires ML-DSA-65-only
-  threshold counts by default and accepts `requirePqc`/`require_pqc` (set false
-  to explicitly allow classical signatures for interoperability/testing), plus deterministic
+  verifier and verified fetch/update/refresh helper requires ML-DSA (FIPS
+  204)-only threshold counts by default and accepts `requirePqc`/`require_pqc`
+  (set false to explicitly allow classical signatures for
+  interoperability/testing), plus deterministic
   offline mirror candidate selection (`selectTufMirrorCandidates`/
   `select_tuf_mirror_candidates`) returning ordered candidates and constructed
   metadata/target URLs without fetching. Root parsers accept an optional
@@ -949,7 +962,6 @@ compatibility. In particular, it does not provide:
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
-- RSA-PSS, Ed448, or ML-DSA-44/ML-DSA-87 TUF key schemes;
 - PQC protection beyond publication signatures and opt-in TUF role thresholds
   (Tessera checkpoints/signed notes/witnesses, Rekor/Fulcio, TLS/OIDC, and
   keyless release signing remain classical; see `docs/supply-chain-model.md`);
@@ -1008,10 +1020,10 @@ fail configuration loading) and applies to API writes, MCP read verification,
 and status posture over the shared core when TUF is enabled. It is a deployment
 policy, not a metadata field: classical-only roots or role metadata fail closed
 with `TUF_PQC_THRESHOLD_NOT_MET`, and root rotation requires both old and new
-root thresholds to be met by ML-DSA-65 signatures. Set
-`TUF_REQUIRE_PQC=false` only for an explicit interoperability/testing opt-out;
-an existing classical deployment must opt out while migrating to ML-DSA-65
-roles.
+root thresholds to be met by ML-DSA (FIPS 204: ML-DSA-44/65/87) signatures.
+Set `TUF_REQUIRE_PQC=false` only for an explicit interoperability/testing
+opt-out; an existing classical deployment must opt out while migrating to
+ML-DSA roles.
 
 The bootstrap digest is deployment-owned and must be compared out of band. An
 operator cannot create trust by uploading a self-signed root: the uploaded bytes
