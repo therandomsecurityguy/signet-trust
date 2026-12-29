@@ -91,6 +91,14 @@ All tools are read-only. The canonical list is the source of truth
   changes paired by `original_path`; optional `valid_at`/`transaction_as_of`
   filters target/base visibility; missing commits return `COMMIT_NOT_FOUND`;
   no writes
+- `registry.get_commit_ancestry` — read-only bounded breadth-first commit
+  ancestry graph for `commit_id`: optional `max_depth` (1..25, default 10) and
+  `max_nodes` (1..500, default 200), returning the focus `commit`, minimum-depth
+  sorted `ancestors` (`{ commit, depth }`), sorted `parent_edges`
+  (`{ commit_urn, parent_commit_urn }`), and `truncated` when matching parents
+  fall outside the bounds; optional `valid_at`/`transaction_as_of` filters hide
+  the focus commit (`COMMIT_NOT_FOUND`) and ancestors; invalid bounds return
+  `VALIDATION_ERROR`; no writes
 - `registry.list_refs` / `registry.get_ref` — read-only ref summaries (optional
   `commit_urn` and temporal filters over pointer metadata and target commit
   visibility) and ref detail for `ref_name` (optional temporal filters) with

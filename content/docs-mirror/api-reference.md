@@ -1977,6 +1977,7 @@ it never changes claim metadata, trust, certification, or read gates.
 | POST | `/v1/time-aware/commits` | Create a commit with referenced parents/manifests (`time-aware:write`) |
 | GET | `/v1/time-aware/commits/{commitId}` | Get commit |
 | GET | `/v1/time-aware/commits/{commitId}/diff` | Read manifest-first commit manifest/blob diff (optional `base_commit_id`; merge commits require explicit base) |
+| GET | `/v1/time-aware/commits/{commitId}/ancestry` | Read bounded deterministic commit ancestry graph (optional `max_depth` 1..25 default 10, `max_nodes` 1..500 default 200, temporal filters) |
 | GET | `/v1/time-aware/refs` | List refs |
 | POST | `/v1/time-aware/refs` | Create a ref pointer to a commit with v1 history (`time-aware:write`) |
 | GET | `/v1/time-aware/refs/{refName}` | Get ref |
@@ -2070,6 +2071,20 @@ otherwise return 400 `COMMIT_DIFF_BASE_REQUIRED`) and
 `original_path` are paired into `changed: [{ original_path, before, after }]`.
 Missing targets/bases return 404 `COMMIT_NOT_FOUND`/`COMMIT_BASE_NOT_FOUND`/
 `ARTIFACT_MANIFEST_NOT_FOUND`/`ARTIFACT_MANIFEST_BASE_NOT_FOUND`.
+
+Commit ancestry reads are anonymous/read-only:
+`GET /v1/time-aware/commits/{commitId}/ancestry` accepts optional `max_depth`
+(1..25, default 10), `max_nodes` (1..500, default 200), `valid_at`, and
+`transaction_as_of`. It returns `{ commit, max_depth, max_nodes, truncated,
+ancestors: [{ commit, depth }], parent_edges: [{ commit_urn,
+parent_commit_urn }] }`, traversing `sg:parentCommit` breadth-first from the
+focus commit in deterministic URN order. Ancestors carry their minimum depth
+(depth ≥1) and are sorted by depth then URN; parent edges connect included
+commits and are sorted by commit then parent URN. Temporal filters hide the
+focus commit (404 `COMMIT_NOT_FOUND`) and excluded ancestors (traversal does
+not continue through hidden parents). `truncated` is true when one or more
+matching parent commits fall outside `max_depth` or `max_nodes`. Invalid
+bounds or temporal values return 400 `VALIDATION_ERROR`.
 
 Workspace expiry sweeps (`POST /v1/time-aware/workspaces/expire-due`, requires
 `time-aware:write`, audited) accept strict `{ author, as_of?, limit? }`
@@ -2357,7 +2372,8 @@ write-gate compositions is documented in
 [`docs/backend-validation-pack.md`](backend-validation-pack.md).
 
 The time-aware read GETs listed above (`/commits`,
-`/commits/{commitId}/diff`, `/refs`, `/refs/{refName}/history`, `/tags`,
+`/commits/{commitId}/diff`, `/commits/{commitId}/ancestry`, `/refs`,
+`/refs/{refName}/history`, `/tags`,
 `/workspaces`, `/workspaces/{workspaceId}`,
 `/workspaces/{workspaceId}/history`, `/manifests`,
 `/manifests/{manifestId}`, `/manifests/{manifestId}/diff`,
@@ -2366,7 +2382,8 @@ The time-aware read GETs listed above (`/commits`,
 `/gc-jobs/{jobId}/executions`, `/gc-jobs/{jobId}/reclamation-preview`,
 `/gc-jobs/{jobId}/reclamations`, and `/gc-jobs/{jobId}/reclamation-approvals`)
 are exposed read-only through MCP `registry.list_commits`,
-`registry.get_commit`, `registry.get_commit_diff`, `registry.list_refs`,
+`registry.get_commit`, `registry.get_commit_diff`,
+`registry.get_commit_ancestry`, `registry.list_refs`,
 `registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`,
 `registry.get_tag`, `registry.list_workspaces`, `registry.get_workspace`,
 `registry.list_workspace_history`, `registry.list_artifact_manifests`,
@@ -2388,6 +2405,7 @@ execution/reclamation state fails closed with
 `TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
 approval recording, reclamation, or draft creation), TS/Python SDK time-aware
 read methods (including `getCommitDiff`/`get_commit_diff`,
+`getCommitAncestry`/`get_commit_ancestry`,
 `getArtifactManifestDiff`/`get_artifact_manifest_diff`,
 `getRefHistory`/`get_ref_history`,
 `getWorkspaceHistory`/`get_workspace_history`,
@@ -2410,6 +2428,7 @@ opt-in typed SDK write methods wrapping the API POST routes
 `submitGcJobReclamationApproval`/`submit_gc_job_reclamation_approval`,
 `reclaimGcJob`/`reclaim_gc_job`), anonymous CLI
 `registry-operator time-aware ...` read subcommands (including `commits diff`,
+`commits ancestry --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>]`,
 `manifests diff`, `refs history --ref-name <name>`,
 `workspaces history --workspace-id <id>`, `manifests get --manifest-id <id>`,
 `gc-jobs get --job-id <id>`, `gc-jobs executions --job-id <id>`,
@@ -2422,9 +2441,12 @@ job create/execute/replan/reclamation-approval/reclaim), and the
 anonymous read-only webapp page `/time-aware` (GET-only
 commits/refs/tags/workspaces lists and exact detail records, including the
 version-sorted ref pointer and workspace lifecycle history panels plus a
-manifest-first commit diff panel with optional `base_commit_id`; temporal
-filters are forwarded to commit/ref/tag/workspace detail and diff reads; local validation for
-`valid_at`/`transaction_as_of` ISO-like ≤100 and
+manifest-first commit diff panel with optional `base_commit_id` and a bounded
+commit ancestry panel with optional `max_depth` (1..25) / `max_nodes`
+(1..500); temporal filters are forwarded to commit/ref/tag/workspace detail,
+diff, and ancestry reads; local validation for
+`valid_at`/`transaction_as_of` ISO-like ≤100,
+`max_depth`/`max_nodes` integer bounds, and
 `commit_urn`/`base_commit_urn`/`commit_id`/`base_commit_id`/`ref_name`/
 `tag_name`/`workspace_id` ≤500 with 400 and no API call on invalid input;
 fail-soft sections; no create, execute, or draft controls), and the anonymous
