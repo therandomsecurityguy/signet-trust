@@ -1099,20 +1099,25 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   `sh:SPARQLSelectValidator` (via `sh:propertyValidator` /
   `sh:nodeValidator`) or `sh:SPARQLAskValidator` (generic
   `sh:validator`).
-- **Node-expression constraints** (`sh:expression`): a bounded,
-  fail-closed subset — `sh:this` or IRI/literal constants, simple
+- **Node-expression constraints** (`sh:expression` and `sh:TripleRule`
+  subject/predicate/object expressions): a bounded, fail-closed subset —
+  `sh:this` or IRI/literal constants, simple
   `urn:sg:property:`/`urn:sg:predicate:` `sh:path`, `sh:union` /
-  `sh:intersection` RDF lists of supported expressions, and calls to
-  `sh:SPARQLFunction`s declared in the same document (argument lists of
-  supported expressions). Optional expression-node `sh:message` must be at
-  most one string literal; nesting depth is bounded at 16 (with
-  `sh:union`/`sh:intersection` refused beyond evaluation depth 8 to match
-  pyshacl's limit), union/intersection lists at 64 items, function argument
-  lists at 1–32 items, and the total node-expression graph is capped at 1024
-  validation visits per document. `sh:filterShape` / `sh:nodes`, other
-  node-expression operators, undeclared function references, zero-argument
-  function calls, and extra expression predicates are refused at
-  registration.
+  `sh:intersection` RDF lists of supported expressions, `sh:filterShape` /
+  `sh:nodes` filter-shape expressions, and calls to `sh:SPARQLFunction`s
+  declared in the same document (argument lists of supported expressions).
+  Filter shapes must be explicitly typed `sh:NodeShape`s and must not
+  declare targets, `sh:rule`, or `sh:pattern` (patterns are not evaluated
+  inside filter shapes); their supported shape constraints are evaluated for
+  each candidate node from `sh:nodes`. Optional expression-node `sh:message`
+  must be at most one string literal; nesting depth is bounded at 16 (with
+  `sh:union`/`sh:intersection`/`sh:filterShape` refused beyond evaluation
+  depth 8 to match pyshacl's limit and the runtime filter-depth bound),
+  union/intersection lists at 64 items, function argument lists at 1–32
+  items, and the total node-expression graph (including filter-shape graphs)
+  is capped at 1024 validation visits per document. Other node-expression
+  operators, undeclared function references, zero-argument function calls,
+  and extra expression predicates are refused at registration.
 
 Shapes documents using these constructs (including `sh:expression`) are
 detected per document and routed to the runtime (pyshacl, `advanced=True`)
