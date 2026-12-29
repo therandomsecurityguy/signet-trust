@@ -1967,6 +1967,7 @@ it never changes claim metadata, trust, certification, or read gates.
 | GET | `/v1/time-aware/commits` | List commits |
 | POST | `/v1/time-aware/commits` | Create a commit with referenced parents/manifests (`time-aware:write`) |
 | GET | `/v1/time-aware/commits/{commitId}` | Get commit |
+| GET | `/v1/time-aware/commits/{commitId}/diff` | Read manifest-first commit manifest/blob diff (optional `base_commit_id`; merge commits require explicit base) |
 | GET | `/v1/time-aware/refs` | List refs |
 | POST | `/v1/time-aware/refs` | Create a ref pointer to a commit with v1 history (`time-aware:write`) |
 | GET | `/v1/time-aware/refs/{refName}` | Get ref |
@@ -1979,10 +1980,12 @@ it never changes claim metadata, trust, certification, or read gates.
 | POST | `/v1/time-aware/workspaces` | Create an active workspace based on a commit with v1 history (`time-aware:write`) |
 | GET | `/v1/time-aware/workspaces/{workspaceId}` | Get workspace |
 | GET | `/v1/time-aware/workspaces/{workspaceId}/history` | Read version-sorted append-only workspace lifecycle history |
+| POST | `/v1/time-aware/workspaces/expire-due` | Bounded deterministic workspace expiry sweep (`time-aware:write`) |
 | POST | `/v1/time-aware/workspaces/{workspaceId}/transition` | Transition workspace lifecycle (`promoted`/`abandoned`/expiry-guarded `expired`) with optimistic version + append-only history (`time-aware:write`) |
 | GET | `/v1/time-aware/manifests` | List artifact manifests |
 | POST | `/v1/time-aware/manifests` | Create an artifact manifest with inline blobs (`time-aware:write`) |
 | GET | `/v1/time-aware/manifests/{manifestId}` | Get artifact manifest details (manifest, blobs, including commits) |
+| GET | `/v1/time-aware/manifests/{manifestId}/diff` | Read artifact manifest blob diff (optional `base_manifest_id`) |
 | GET | `/v1/time-aware/retention-roots` | List retention roots |
 | POST | `/v1/time-aware/retention-roots` | Create a retention root over referenced commits/blobs (`time-aware:write`) |
 | GET | `/v1/time-aware/retention-roots/{rootId}/analysis` | Retention analysis |
@@ -2041,7 +2044,34 @@ state returns 409 (`MANIFEST_CREATE_CONFLICT`, `COMMIT_CREATE_CONFLICT`,
 
 Authored records are immediately visible through the existing time-aware read
 GETs, MCP tools, SDK methods, CLI commands, and read-only webapp pages; these
-write endpoints remain API-only.
+write endpoints remain API-only authorities (opt-in TS/Python SDK methods and
+`registry-operator time-aware ... --file <json> --api-token <token>` write
+actions wrap these routes; MCP and the webapp remain read-only).
+
+Manifest-first diff reads are anonymous/read-only:
+`GET /v1/time-aware/commits/{commitId}/diff` (optional `base_commit_id`,
+`valid_at`, `transaction_as_of`; defaults to the single parent or an empty
+baseline for root commits, while merge commits require an explicit base and
+otherwise return 400 `COMMIT_DIFF_BASE_REQUIRED`) and
+`GET /v1/time-aware/manifests/{manifestId}/diff` (optional
+`base_manifest_id`). Both return deterministic URN-sorted
+`added`/`removed`/`changed`/`unchanged` deltas; manifest diff contains
+`manifest`, `base_manifest`, and `blobs`; commit diff contains `commit`,
+`base_commit`, `manifests`, and `blobs`. Blob additions/removals sharing an
+`original_path` are paired into `changed: [{ original_path, before, after }]`.
+Missing targets/bases return 404 `COMMIT_NOT_FOUND`/`COMMIT_BASE_NOT_FOUND`/
+`ARTIFACT_MANIFEST_NOT_FOUND`/`ARTIFACT_MANIFEST_BASE_NOT_FOUND`.
+
+Workspace expiry sweeps (`POST /v1/time-aware/workspaces/expire-due`, requires
+`time-aware:write`, audited) accept strict `{ author, as_of?, limit? }`
+(`limit` 1..200, default 50; `as_of` ISO-like ≤100 or 400
+`TIME_AWARE_TEMPORAL_INVALID`). They deterministically transition up to
+`limit` active workspaces with a valid `expires_at <= as_of` (default now)
+ordered by expiry then URN to terminal `expired` with append-only
+`POINTER_HISTORY` snapshots, skipping malformed/conflicting/terminal
+candidates with explicit codes, and return `{ as_of, limit, scanned_count,
+due_count, expired_count, skipped_count, has_more, expired, skipped }`.
+Repeated sweeps are idempotent no-ops once due workspaces are expired.
 
 REF, TAG, WORKSPACE, and COMMIT nodes carry optional first-class temporal
 metadata: `transaction_time`, `valid_from`, and `valid_to` (ISO-like datetimes
@@ -2300,19 +2330,21 @@ flow across in-memory, JSON-file, D1/SQLite, live SPARQL, and serialized
 write-gate compositions is documented in
 [`docs/backend-validation-pack.md`](backend-validation-pack.md).
 
-The time-aware read GETs listed above (`/commits`, `/refs`,
-`/refs/{refName}/history`, `/tags`, `/workspaces`, `/workspaces/{workspaceId}`,
+The time-aware read GETs listed above (`/commits`,
+`/commits/{commitId}/diff`, `/refs`, `/refs/{refName}/history`, `/tags`,
+`/workspaces`, `/workspaces/{workspaceId}`,
 `/workspaces/{workspaceId}/history`, `/manifests`,
-`/manifests/{manifestId}`, `/retention-roots`,
-`/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
-`/gc-jobs`, `/gc-jobs/{jobId}`, `/gc-jobs/{jobId}/executions`,
-`/gc-jobs/{jobId}/reclamation-preview`, `/gc-jobs/{jobId}/reclamations`, and
-`/gc-jobs/{jobId}/reclamation-approvals`) are exposed read-only through MCP
-`registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
+`/manifests/{manifestId}`, `/manifests/{manifestId}/diff`,
+`/retention-roots`, `/retention-roots/{rootId}/analysis`,
+`/retention-roots/{rootId}/gc-plan`, `/gc-jobs`, `/gc-jobs/{jobId}`,
+`/gc-jobs/{jobId}/executions`, `/gc-jobs/{jobId}/reclamation-preview`,
+`/gc-jobs/{jobId}/reclamations`, and `/gc-jobs/{jobId}/reclamation-approvals`)
+are exposed read-only through MCP `registry.list_commits`,
+`registry.get_commit`, `registry.get_commit_diff`, `registry.list_refs`,
 `registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`,
 `registry.get_tag`, `registry.list_workspaces`, `registry.get_workspace`,
 `registry.list_workspace_history`, `registry.list_artifact_manifests`,
-`registry.get_artifact_manifest`,
+`registry.get_artifact_manifest`, `registry.get_artifact_manifest_diff`,
 `registry.list_retention_roots`, `registry.analyze_retention_root`,
 `registry.preview_gc_plan`, `registry.list_gc_jobs`,
 `registry.get_gc_job`, `registry.list_gc_job_executions`,
@@ -2329,43 +2361,65 @@ execution/reclamation state fails closed with
 `GC_JOB_EXECUTION_CONFLICT`/`GC_JOB_RECLAMATION_CONFLICT`; MCP mirrors the API
 `TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
 approval recording, reclamation, or draft creation), TS/Python SDK time-aware
-read methods (including `getRefHistory`/`get_ref_history`,
+read methods (including `getCommitDiff`/`get_commit_diff`,
+`getArtifactManifestDiff`/`get_artifact_manifest_diff`,
+`getRefHistory`/`get_ref_history`,
 `getWorkspaceHistory`/`get_workspace_history`,
 `getArtifactManifest`/`get_artifact_manifest`, `getGcJob`/`get_gc_job`,
 `listGcJobExecutions`/`list_gc_job_executions`,
 `getGcJobReclamationPreview`/`get_gc_job_reclamation_preview`,
 `listGcJobReclamations`/`list_gc_job_reclamations`, and
-`listGcJobReclamationApprovals`/`list_gc_job_reclamation_approvals`),
-anonymous CLI `registry-operator time-aware ...` subcommands (including
-`refs history --ref-name <name>`, `workspaces history --workspace-id <id>`,
-`manifests get --manifest-id <id>`, `gc-jobs get --job-id <id>`,
-`gc-jobs executions --job-id <id>`,
+`listGcJobReclamationApprovals`/`list_gc_job_reclamation_approvals`) plus
+opt-in typed SDK write methods wrapping the API POST routes
+(`createArtifactManifest`/`create_artifact_manifest`,
+`createCommit`/`create_commit`,
+`createRetentionRoot`/`create_retention_root`, `createRef`/`create_ref`,
+`moveRef`/`move_ref`, `createTag`/`create_tag`,
+`createWorkspace`/`create_workspace`,
+`createDraftWorkspaceFromRef`/`create_draft_workspace_from_ref`,
+`transitionWorkspace`/`transition_workspace`,
+`expireDueWorkspaces`/`expire_due_workspaces`,
+`createGcJob`/`create_gc_job`, `executeGcJob`/`execute_gc_job`,
+`replanGcJob`/`replan_gc_job`,
+`submitGcJobReclamationApproval`/`submit_gc_job_reclamation_approval`,
+`reclaimGcJob`/`reclaim_gc_job`), anonymous CLI
+`registry-operator time-aware ...` read subcommands (including `commits diff`,
+`manifests diff`, `refs history --ref-name <name>`,
+`workspaces history --workspace-id <id>`, `manifests get --manifest-id <id>`,
+`gc-jobs get --job-id <id>`, `gc-jobs executions --job-id <id>`,
 `gc-jobs reclamation-preview --job-id <id>`,
 `gc-jobs reclamations --job-id <id>`, and
-`gc-jobs reclamation-approvals --job-id <id>`), and the
+`gc-jobs reclamation-approvals --job-id <id>`) plus opt-in CLI write actions
+(`--file <json> --api-token <token>` for manifest/commit/retention-root/ref/
+tag/workspace create, ref move, workspace draft/transition/expire-due, and GC
+job create/execute/replan/reclamation-approval/reclaim), and the
 anonymous read-only webapp page `/time-aware` (GET-only
 commits/refs/tags/workspaces lists and exact detail records, including the
-version-sorted ref pointer and workspace lifecycle history panels; temporal
-filters are forwarded to commit/ref/tag/workspace detail reads; local validation for
+version-sorted ref pointer and workspace lifecycle history panels plus a
+manifest-first commit diff panel with optional `base_commit_id`; temporal
+filters are forwarded to commit/ref/tag/workspace detail and diff reads; local validation for
 `valid_at`/`transaction_as_of` ISO-like ≤100 and
-`commit_urn`/`base_commit_urn`/`commit_id`/`ref_name`/`tag_name`/
-`workspace_id` ≤500 with 400 and no API call on invalid input; fail-soft
-sections; no create, execute, or draft controls), and the anonymous read-only
-webapp page `/retention` (GET-only manifests, exact manifest detail, retention
-roots, root reachability analysis/GC plan preview, GC jobs, exact GC job
-detail, the selected GC job's version-sorted execution history panel,
-read-only GC reclamation preview, immutable reclamation attempt history, and
-immutable reclamation approval decision history panels; optional
+`commit_urn`/`base_commit_urn`/`commit_id`/`base_commit_id`/`ref_name`/
+`tag_name`/`workspace_id` ≤500 with 400 and no API call on invalid input;
+fail-soft sections; no create, execute, or draft controls), and the anonymous
+read-only webapp page `/retention` (GET-only manifests, exact manifest detail
+plus a blob diff panel with optional `base_manifest_id`, retention roots, root
+reachability analysis/GC plan preview, GC jobs, exact GC job detail, the
+selected GC job's version-sorted execution history panel, read-only GC
+reclamation preview, immutable reclamation attempt history, and immutable
+reclamation approval decision history panels; optional
 `valid_at`/`transaction_as_of` ISO-like ≤100 and
-`root_id`/`manifest_id`/`gc_job_id` ≤500 validated locally with 400 and no API
-call on invalid input; renders manifest blobs/including commits, GC job
-retention roots, execution snapshots, candidate/guard blockers, plan digest,
-grace state, reclamation attempts, and approval decisions; fail-soft sections;
-no create, execute, replan, approval recording, reclaim, delete, or draft
-controls). Authoring creation (manifest, commit, retention root, ref, tag,
-workspace), execution, replanning, approval recording, reclamation execution,
-ref-move, workspace-transition, and draft routes (`POST /v1/time-aware/*`)
-remain API-only.
+`root_id`/`manifest_id`/`base_manifest_id`/`gc_job_id` ≤500 validated locally
+with 400 and no API call on invalid input; renders manifest
+blobs/including commits/diff deltas, GC job retention roots, execution
+snapshots, candidate/guard blockers, plan digest, grace state, reclamation
+attempts, and approval decisions; fail-soft sections; no create, execute,
+replan, approval recording, reclaim, delete, or draft controls). Authoring
+creation (manifest, commit, retention root, ref, tag, workspace), execution,
+replanning, approval recording, reclamation execution, ref-move,
+workspace-transition, workspace-expiry-sweep, and draft routes
+(`POST /v1/time-aware/*`) remain API-only writes (the opt-in SDK/CLI write
+commands call those routes); MCP and the webapp remain read-only.
 
 The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):
