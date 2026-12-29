@@ -18,6 +18,8 @@ that owns Terraform state and applies them.
 - Workloads: `api`, `mcp`, `webapp`, `tessera-sidecar` (Deployments), optional
   `shacl-runtime` (Deployment, `shaclRuntime.enabled`) + `fuseki`
   (StatefulSet). Optional CronJobs: `revalidation` (scheduled re-validation; `revalidation.mode: recertify` opts into automatic renewal),
+  `workspaceExpiry` (bounded workspace expiry sweep; needs
+  `workspace-expiry-api-key` with `time-aware:write` seeded),
   `sidecarWatchdog` (health metric), `fusekiBackup` (graph backup),
   `witnessGossip` (peer checkpoint gossip transport — needs
   `witness-gossip-api-key` seeded). Backing stores: RDS Postgres, ElastiCache
@@ -37,6 +39,13 @@ that owns Terraform state and applies them.
 - CAS read integrity: `artifacts.integrityMode` (`warn` default, `enforce` to
   fail reads on a digest mismatch). Start on `warn`, review findings, then
   move prod to `enforce`.
+- Workspace expiry sweeps: `workspaceExpiry.enabled` (default false) runs the
+  chart CronJob calling `POST /v1/time-aware/workspaces/expire-due` with the
+  `workspace-expiry-api-key` Secret key; `workspaceExpiry.schedule` and
+  `workspaceExpiry.limit` (1..200, default 50) tune cadence/batch size. On
+  Cloudflare the same bounded sweep is opt-in via
+  `WORKSPACE_EXPIRY_ENABLED=true` (default false) and
+  `WORKSPACE_EXPIRY_LIMIT` (default 50).
 - Scheduled jobs: `revalidation.mode` is `revalidate` (default, validation-only)
   or `recertify` (opt-in automatic renewal through the same validation, review,
   and publication trust gates; failures never renew and non-certified queue

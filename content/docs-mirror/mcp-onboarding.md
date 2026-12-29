@@ -83,6 +83,14 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.get_commit` — read-only commit detail for `commit_id` (optional
   temporal filters): parent/child commits, manifests, blobs, refs, tags, and
   workspaces; missing commits return `COMMIT_NOT_FOUND`; no writes
+- `registry.get_commit_diff` — read-only manifest-first commit diff for
+  `commit_id` against optional `base_commit_id` (defaults to the single parent
+  or an empty baseline for root commits; merge commits require an explicit
+  base and otherwise return `VALIDATION_ERROR`): deterministic sorted
+  added/removed/changed/unchanged manifests and blobs, with blob content
+  changes paired by `original_path`; optional `valid_at`/`transaction_as_of`
+  filters target/base visibility; missing commits return `COMMIT_NOT_FOUND`;
+  no writes
 - `registry.list_refs` / `registry.get_ref` — read-only ref summaries (optional
   `commit_urn` and temporal filters over pointer metadata and target commit
   visibility) and ref detail for `ref_name` (optional temporal filters) with
@@ -112,12 +120,18 @@ All tools are read-only. The canonical list is the source of truth
   `time-aware:write`; `active`→`promoted`/`abandoned`/expiry-guarded `expired`,
   with `expires_at` validated ISO-like ≤100 and `expired` requiring elapsed
   expiry via `WORKSPACE_EXPIRY_CONFLICT`; workspace creation is also API-only
-  `POST /v1/time-aware/workspaces`); no writes
+  `POST /v1/time-aware/workspaces`, and bounded expiry sweeps are an API-only
+  `POST /v1/time-aware/workspaces/expire-due` write); no writes
 - `registry.list_artifact_manifests` — read-only list of time-aware artifact
   manifest summaries; no writes
 - `registry.get_artifact_manifest` — read-only artifact manifest detail for
   `manifest_id`: manifest summary, contained blobs, and commits including the
   manifest (sorted by URN); missing manifests return
+  `ARTIFACT_MANIFEST_NOT_FOUND`; no writes
+- `registry.get_artifact_manifest_diff` — read-only artifact manifest blob
+  diff for `manifest_id` against optional `base_manifest_id` (defaults to an
+  empty baseline): deterministic sorted added/removed/changed/unchanged blobs,
+  with content changes paired by `original_path`; missing manifests return
   `ARTIFACT_MANIFEST_NOT_FOUND`; no writes
 - `registry.list_retention_roots` — read-only list of time-aware retention-root
   summaries; no writes
