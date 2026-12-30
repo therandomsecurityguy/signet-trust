@@ -99,6 +99,16 @@ All tools are read-only. The canonical list is the source of truth
   fall outside the bounds; optional `valid_at`/`transaction_as_of` filters hide
   the focus commit (`COMMIT_NOT_FOUND`) and ancestors; invalid bounds return
   `VALIDATION_ERROR`; no writes
+- `registry.get_pointer_timeline` — read-only bounded pointer activity
+  timeline over immutable ref and workspace history records: newest-first
+  `entries` (with pointer kind/name/version, operation, author, `recorded_at`,
+  target/previous commits, lifecycle status transitions, and the underlying
+  `history_entry`) plus `total`, `limit`, `offset`, and `has_more`; optional
+  exact `pointer_kind` (`ref`/`workspace`), `pointer_name`, `author`, inclusive
+  `recorded_at` `since`/`until`, `valid_at`/`transaction_as_of` visibility
+  filters, `limit` (1..200, default 50), and `offset` (>=0, default 0);
+  malformed history records and hidden pointer/target-commit entries are
+  omitted; invalid queries return `VALIDATION_ERROR`; no writes
 - `registry.list_refs` / `registry.get_ref` — read-only ref summaries (optional
   `commit_urn` and temporal filters over pointer metadata and target commit
   visibility) and ref detail for `ref_name` (optional temporal filters) with
