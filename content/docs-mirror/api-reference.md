@@ -1979,6 +1979,7 @@ it never changes claim metadata, trust, certification, or read gates.
 | GET | `/v1/time-aware/commits/{commitId}/diff` | Read manifest-first commit manifest/blob diff (optional `base_commit_id`; merge commits require explicit base) |
 | GET | `/v1/time-aware/commits/{commitId}/ancestry` | Read bounded deterministic commit ancestry graph (optional `max_depth` 1..25 default 10, `max_nodes` 1..500 default 200, temporal filters) |
 | GET | `/v1/time-aware/commits/{commitId}/descendants` | Read bounded deterministic commit descendants graph (optional `max_depth` 1..25 default 10, `max_nodes` 1..500 default 200, temporal filters) |
+| GET | `/v1/time-aware/commits/{commitId}/merge-base` | Read bounded deterministic commit merge bases (`other_commit_id` required; optional `max_depth` 1..25 default 10, `max_nodes` 1..500 default 200, temporal filters) |
 | GET | `/v1/time-aware/timeline` | Read bounded pointer activity timeline across ref/workspace history (optional `pointer_kind`, `pointer_name`, `author`, `since`/`until`, temporal filters, `limit` 1..200 default 50, `offset` >=0) |
 | GET | `/v1/time-aware/refs` | List refs |
 | POST | `/v1/time-aware/refs` | Create a ref pointer to a commit with v1 history (`time-aware:write`) |
@@ -2102,6 +2103,21 @@ excluded descendants (traversal does not continue through hidden children).
 `truncated` is true when one or more matching children fall outside `max_depth`
 or `max_nodes`. Invalid bounds or temporal values return 400
 `VALIDATION_ERROR`.
+
+Commit merge-base reads are anonymous/read-only:
+`GET /v1/time-aware/commits/{commitId}/merge-base` requires
+`other_commit_id` and accepts optional `max_depth` (1..25, default 10),
+`max_nodes` (1..500, default 200), `valid_at`, and `transaction_as_of`. It
+returns `{ commit, other_commit, max_depth, max_nodes, truncated, merge_bases:
+[{ commit, depth_from_commit, depth_from_other }] }` with lowest common
+ancestors computed from bounded breadth-first ancestor traversals of both
+commits in deterministic URN order. Common ancestors that are ancestors of
+another common ancestor are omitted; entries are sorted by depth then URN.
+Temporal filters hide the focus commit (404 `COMMIT_NOT_FOUND`) and other
+commit (404 `COMMIT_BASE_NOT_FOUND`), and excluded ancestors are not traversed.
+`truncated` is true when either traversal hits `max_depth` or `max_nodes`; an
+identical commit pair returns that commit with depths 0/0. Invalid parameters
+return 400 `VALIDATION_ERROR`.
 
 Pointer activity timeline reads are anonymous/read-only:
 `GET /v1/time-aware/timeline` returns `{ entries, total, limit, offset,
@@ -2405,7 +2421,7 @@ write-gate compositions is documented in
 
 The time-aware read GETs listed above (`/commits`,
 `/commits/{commitId}/diff`, `/commits/{commitId}/ancestry`,
-`/commits/{commitId}/descendants`, `/timeline`, `/refs`,
+`/commits/{commitId}/descendants`, `/commits/{commitId}/merge-base`, `/timeline`, `/refs`,
 `/refs/{refName}/history`, `/tags`,
 `/workspaces`, `/workspaces/{workspaceId}`,
 `/workspaces/{workspaceId}/history`, `/manifests`,
@@ -2417,7 +2433,7 @@ The time-aware read GETs listed above (`/commits`,
 are exposed read-only through MCP `registry.list_commits`,
 `registry.get_commit`, `registry.get_commit_diff`,
 `registry.get_commit_ancestry`, `registry.get_commit_descendants`,
-`registry.get_pointer_timeline`,
+`registry.get_commit_merge_base`, `registry.get_pointer_timeline`,
 `registry.list_refs`,
 `registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`,
 `registry.get_tag`, `registry.list_workspaces`, `registry.get_workspace`,
@@ -2442,6 +2458,7 @@ approval recording, reclamation, or draft creation), TS/Python SDK time-aware
 read methods (including `getCommitDiff`/`get_commit_diff`,
 `getCommitAncestry`/`get_commit_ancestry`,
 `getCommitDescendants`/`get_commit_descendants`,
+`getCommitMergeBase`/`get_commit_merge_base`,
 `getPointerTimeline`/`get_pointer_timeline`,
 `getArtifactManifestDiff`/`get_artifact_manifest_diff`,
 `getRefHistory`/`get_ref_history`,
@@ -2467,6 +2484,7 @@ opt-in typed SDK write methods wrapping the API POST routes
 `registry-operator time-aware ...` read subcommands (including `commits diff`,
 `commits ancestry --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>]`,
 `commits descendants --commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>]`,
+`commits merge-base --commit-id <id> --other-commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>]`,
 `timeline get [--pointer-kind ref|workspace] [--pointer-name <name>] [--author <name>] [--since <iso>] [--until <iso>] [--valid-at <iso>] [--transaction-as-of <iso>] [--limit 1..200] [--offset >=0]`,
 `manifests diff`, `refs history --ref-name <name>`,
 `workspaces history --workspace-id <id>`, `manifests get --manifest-id <id>`,
@@ -2481,16 +2499,16 @@ anonymous read-only webapp page `/time-aware` (GET-only
 commits/refs/tags/workspaces lists and exact detail records, including the
 version-sorted ref pointer and workspace lifecycle history panels plus a
 manifest-first commit diff panel with optional `base_commit_id` and a bounded
-commit ancestry and descendants panels with optional shared `max_depth`
-(1..25) / `max_nodes` (1..500), plus a pointer activity timeline panel with optional `pointer_kind`
+commit ancestry, descendants, and merge-base panels with optional shared `max_depth`
+(1..25) / `max_nodes` (1..500) and an optional `other_commit_id` (≤500), plus a pointer activity timeline panel with optional `pointer_kind`
 (`ref`/`workspace`), `pointer_name` (≤500), `author` (≤200), `since`/`until`
 (ISO-like ≤100), `limit` (1..200), and `offset` (≥0); temporal filters are
 forwarded to commit/ref/tag/workspace detail, diff, ancestry, descendants,
-and timeline reads; local validation for
+merge-base, and timeline reads; local validation for
 `valid_at`/`transaction_as_of`/`since`/`until` ISO-like ≤100,
 `max_depth`/`max_nodes`/`limit`/`offset` integer bounds,
 `pointer_kind`, and
-`commit_urn`/`base_commit_urn`/`commit_id`/`base_commit_id`/`pointer_name`/
+`commit_urn`/`base_commit_urn`/`commit_id`/`base_commit_id`/`other_commit_id`/`pointer_name`/
 `author`/`ref_name`/`tag_name`/`workspace_id` length bounds with 400 and no
 API call on invalid input;
 fail-soft sections; no create, execute, or draft controls), and the anonymous
