@@ -1,12 +1,14 @@
 # Cross-Backend Validation Packs
 
 This document describes the reusable persistent-backend validation packs:
-time-aware GC reclamation and TUF metadata/client-state persistence.
+time-aware GC reclamation, TUF metadata/client-state persistence, and
+registry governance/certification persistence.
 
 ## Locations
 
 - `service/api/tests/support/time-aware-backend-pack.ts`
 - `service/api/tests/support/tuf-backend-pack.ts`
+- `service/api/tests/support/governance-backend-pack.ts`
 
 Each pack is a test-support module (not production runtime code) that runs a
 deterministic scenario against any canonical `GraphStore` + CAS `ArtifactStore`
@@ -67,10 +69,37 @@ The TUF scenario covers:
    consistent-snapshot layout documents, client-state record/state, CAS state
    bytes, and optimistic-concurrency conflict behavior
 
+## Governance/certification pack
+
+The governance scenario covers:
+
+1. trusted Ed25519 public-key registration (`skill-publication` scope)
+2. `skill_area` ontology registration across an immutable supersession lineage
+   (v1 legacy JSON package and v2 successor package with canonical RDF digests)
+3. policy-package registration binding validation, signature, trusted-publisher,
+   and exact required-ontology-version gates
+4. skill draft creation with capability claims and bound governance metadata,
+   deterministic validation producing a SHACL validation-report artifact,
+   publication freezing the publication envelope, detached signature attachment,
+   and certification with ontology-pinned evidence
+5. publication verification after certification (cryptographic signature
+   verification, frozen envelope artifact integrity, and evidence-growth drift
+   reporting) plus provenance export/replay evidence
+6. ontology-current declaration of the v2 ontology with automatic planned
+   ontology-impact revalidation job creation, execution to completed status
+   with one passing drifted candidate, and persisted job evidence
+7. internal governance Merkle log state and executable replay consistency
+8. optional reopen: a fresh registry service over a reopened adapter must read
+   the same trusted key/posture, ontology packages and lineage, policy gates,
+   certified skill version and governance artifacts, publication verification,
+   provenance export, ontology-current declaration, completed revalidation job,
+   digest-verified artifact bytes, and governance log state/replay
+
 ## Backends exercised
 
-- **In-memory baseline** — `service/api/tests/unit/time-aware-backend-pack.test.ts`
-  and `service/api/tests/unit/tuf-backend-pack.test.ts`
+- **In-memory baseline** — `service/api/tests/unit/time-aware-backend-pack.test.ts`,
+  `service/api/tests/unit/tuf-backend-pack.test.ts`, and
+  `service/api/tests/unit/governance-backend-pack.test.ts`
 - **JSON-file graph + reopen** — same test files; state files are reopened
   through fresh `JsonFileGraphStore` instances
 - **D1 graph lane via file-backed SQLite + reopen** — same test files; the
@@ -83,7 +112,7 @@ The TUF scenario covers:
   lease is held externally); the Cloudflare API Worker test exercises the same
   lease path over the real D1 binding (`wrangler.api.toml` enables it)
 - **Live SPARQL** — `service/api/tests/e2e/api-sparql-live.test.ts` (the
-  `service/api e2e (live SPARQL against Fuseki)` CI job) runs both packs
+  `service/api e2e (live SPARQL against Fuseki)` CI job) runs all three packs
   directly over `SparqlGraphStore` against Fuseki and clears the dataset before
   and after each run
 
@@ -92,7 +121,7 @@ The TUF scenario covers:
 ```bash
 # always-on in-memory, JSON-file, D1/SQLite, and write-gate pack tests
 cd service/api
-npm test -- tests/unit/time-aware-backend-pack.test.ts tests/unit/tuf-backend-pack.test.ts
+npm test -- tests/unit/time-aware-backend-pack.test.ts tests/unit/tuf-backend-pack.test.ts tests/unit/governance-backend-pack.test.ts
 
 # live SPARQL packs (requires a reachable Fuseki dataset)
 ENABLE_LIVE_SPARQL_E2E=1 \
@@ -105,7 +134,7 @@ npm run test:live-sparql
 
 ## Boundaries
 
-- Both packs assume isolated/empty graph stores for their fixture IDs; the live
+- The packs assume isolated/empty graph stores for their fixture IDs; the live
   SPARQL tests clear the shared dataset around their runs.
 - The D1 tests verify `D1GraphStore` SQL semantics through a real SQLite engine
   and the shared `D1ClientLike` seam; they do not replace the Cloudflare
@@ -115,5 +144,9 @@ npm run test:live-sparql
 - The TUF pack uses Ed25519 role keys with explicit `require_pqc: false` to
   focus on persistence; PQC threshold enforcement and all supported key schemes
   are covered by the focused TUF suites.
+- The governance pack uses the deterministic heuristic advisory validator and
+  legacy JSON ontology/policy packages to keep the scenario sidecar-free; the
+  sidecar-backed SHACL-AF and authored OWL paths stay covered by their focused
+  suites.
 - The packs are conformance scenarios, not load/performance benchmarks or
   substitutes for the focused unit/API suites.
