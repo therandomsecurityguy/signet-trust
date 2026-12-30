@@ -481,6 +481,7 @@ input); none of these surfaces writes metadata or exposes signing keys.
 | GET | `/v1/transparency-logs/{logId}/verification` | Log verification |
 | GET | `/v1/transparency-logs/{logId}/timeline` | Log timeline |
 | POST | `/v1/transparency-logs` | Create transparency log |
+| POST | `/v1/transparency-logs/{logId}/revoke` | Revoke a transparency log (API-only write) |
 | POST | `/v1/transparency-logs/{logId}/witnesses` | Add witness |
 | POST | `/v1/transparency-logs/{logId}/witnesses/{witnessId}/revoke` | Revoke a transparency witness (API-only write) |
 | POST | `/v1/transparency-logs/{logId}/checkpoints` | Register checkpoint |
@@ -501,9 +502,12 @@ comparison from their read-only GETs). Missing logs fail explicitly
 (`TRANSPARENCY_LOG_NOT_FOUND`); none of these surfaces writes transparency
 state.
 
-`GET /v1/transparency-logs/{logId}/verification` also performs a read-time
-historical checkpoint-chain analysis (`checkpoint_chain`), independent of the
-stored registration-time `append_only_verified` flags. It re-parses every
+`GET /v1/transparency-logs/{logId}/verification` fails closed on the log's own
+trust posture (`log_revoked` / `log_untrusted` take precedence over the
+checkpoint, chain, witness, and disagreement verdicts) and also performs a
+read-time historical checkpoint-chain analysis (`checkpoint_chain`),
+independent of the stored registration-time `append_only_verified` flags. It
+re-parses every
 registered checkpoint body, verifies the body binding to the stored tree
 size/root hash and origin, re-verifies each checkpoint signature against the
 resolved checkpoint key, and orders the history by tree size to check adjacent
@@ -565,7 +569,18 @@ enforced at attachment: a second witness id bound to the same key material
 `TRANSPARENCY_WITNESS_DUPLICATE_KEY`; the same key may witness different
 logs.
 
-**Witness revocation** is an API-only management write (`transparency-logs:write`):
+**Transparency-log and witness revocation** are API-only management writes
+(`transparency-logs:write`). `POST /v1/transparency-logs/{logId}/revoke` with
+`{ author, reason? }` marks the log `revoked` and records `revoked_at` /
+`revoked_by` / optional `revoked_reason` (idempotent; missing logs return
+`TRANSPARENCY_LOG_NOT_FOUND`). Revocation is fail-closed and immediate: log
+verification reports `verification_status: "log_revoked"` in preference to
+other statuses; re-creating the revoked log or attaching witnesses, checkpoints,
+observations, or gossip events fails with `TRANSPARENCY_LOG_REVOKED`; and logs
+outside their configured trust window/status report `log_untrusted` and refuse
+trust-state writes with `TRANSPARENCY_LOG_UNTRUSTED`. Log list summaries expose
+optional `revoked_at` / `revoked_by` / `revoked_reason` revocation metadata.
+
 `POST /v1/transparency-logs/{logId}/witnesses/{witnessId}/revoke` with
 `{ author, reason? }` marks the attached witness identity `revoked` and records
 `revoked_at` / `revoked_by` / optional `revoked_reason` (idempotent; missing

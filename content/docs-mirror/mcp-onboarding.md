@@ -407,8 +407,9 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   analysis (body bindings, per-checkpoint signature verification, adjacent
   same-size root checks, and linked CAS consistency-proof verification for
   growth links), checkpoint history, observations, deduped disagreements,
-  gossip events, and `verification_status`; missing logs return
-  `TRANSPARENCY_LOG_NOT_FOUND`; no writes
+  gossip events, and `verification_status` (including fail-closed
+  `log_revoked`/`log_untrusted` precedence and optional log/witness revocation
+  metadata on reads); missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
 - `registry.get_transparency_log_timeline` — read-only chronological timeline
   for one transparency log (`checkpoint`, `observation`,
   `witness_attestation`, `gossip`, `disagreement`) with related URNs; missing
