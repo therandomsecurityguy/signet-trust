@@ -395,16 +395,20 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   writes
 - `registry.get_transparency_log` — read-only inspection of one transparency
   log: log properties, optional checkpoint key reference, current checkpoint,
-  checkpoint history with signature/quorum metadata, attached witnesses, and
-  gossip events; missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
+  checkpoint history with signature/quorum metadata, attached witnesses
+  (including optional `trust_status` and `revoked_at`/`revoked_by`/
+  `revoked_reason` revocation metadata), and gossip events; missing logs
+  return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
 - `registry.get_transparency_log_verification` — read-only verification
   verdict for one transparency log: checkpoint signature/consistency checks,
-  trusted checkpoint key resolution, distinct-witness quorum and per-witness
-  checks, read-time `checkpoint_chain` analysis (body bindings, per-checkpoint
-  signature verification, adjacent same-size root checks, and linked CAS
-  consistency-proof verification for growth links), checkpoint history,
-  observations, deduped disagreements, gossip events, and `verification_status`;
-  missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
+  trusted checkpoint key resolution, distinct-witness quorum across
+  attestations and verified note cosignatures and per-witness checks
+  re-resolved against current witness/key trust, read-time `checkpoint_chain`
+  analysis (body bindings, per-checkpoint signature verification, adjacent
+  same-size root checks, and linked CAS consistency-proof verification for
+  growth links), checkpoint history, observations, deduped disagreements,
+  gossip events, and `verification_status`; missing logs return
+  `TRANSPARENCY_LOG_NOT_FOUND`; no writes
 - `registry.get_transparency_log_timeline` — read-only chronological timeline
   for one transparency log (`checkpoint`, `observation`,
   `witness_attestation`, `gossip`, `disagreement`) with related URNs; missing

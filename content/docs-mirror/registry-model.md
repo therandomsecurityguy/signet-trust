@@ -486,6 +486,7 @@ Current `TRANSPARENCY_WITNESS` properties include fields such as:
 - optional `witness_type`
 - optional `valid_from`
 - optional `valid_to`
+- optional `revoked_at`, `revoked_by`, `revoked_reason` (set by API-only witness revocation)
 
 Current verification behavior:
 - publication verification recomputes canonical envelope digests
@@ -503,8 +504,9 @@ Current verification behavior:
 - Merkle inclusion proofs are verified against the checkpoint root using RFC6962-style hashing
 - checkpoint history is now explicitly registerable per transparency log
 - checkpoint growth beyond the current trusted checkpoint requires a consistency proof
-- witness attestations are cryptographically verified against trusted witness keys
-- configured witness quorum is checked in the transparency-log verification view
+- witness attestations are cryptographically verified against trusted witness keys attached to the log; counts and quorum re-resolve current witness/key trust and ignore unattached witnesses
+- configured witness quorum is checked in the transparency-log verification view, counting distinct witnesses across attestations and verified note cosignatures
+- API-only witness revocation (`POST /v1/transparency-logs/{logId}/witnesses/{witnessId}/revoke`) marks a witness identity `revoked` with `revoked_at`/`revoked_by`/optional `revoked_reason` globally and immediately across logs (idempotent; reattachment refused with `TRANSPARENCY_WITNESS_REVOKED`; missing/unattached witness returns `TRANSPARENCY_WITNESS_NOT_FOUND`); gossip requires currently-trusted attached source/target/relay witnesses and log witness reads expose revocation metadata
 - externally observed checkpoints can now be ingested as first-class observations
 - same-size/different-root observations are surfaced as disagreement evidence
 - minimal signed-note checkpoint input is accepted and normalized into the internal checkpoint model while preserving raw note bytes; both key-identity conventions are verified (legacy SPKI-hint and the transparency-dev spec note format), fail-closed on mismatch
