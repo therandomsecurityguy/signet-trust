@@ -1,14 +1,16 @@
 # Cross-Backend Validation Packs
 
 This document describes the reusable persistent-backend validation packs:
-time-aware GC reclamation, TUF metadata/client-state persistence, and
-registry governance/certification persistence.
+time-aware GC reclamation, TUF metadata/client-state persistence,
+registry governance/certification persistence, and transparency/witness
+persistence.
 
 ## Locations
 
 - `service/api/tests/support/time-aware-backend-pack.ts`
 - `service/api/tests/support/tuf-backend-pack.ts`
 - `service/api/tests/support/governance-backend-pack.ts`
+- `service/api/tests/support/transparency-backend-pack.ts`
 
 Each pack is a test-support module (not production runtime code) that runs a
 deterministic scenario against any canonical `GraphStore` + CAS `ArtifactStore`
@@ -95,11 +97,41 @@ The governance scenario covers:
    provenance export, ontology-current declaration, completed revalidation job,
    digest-verified artifact bytes, and governance log state/replay
 
+## Transparency/witness pack
+
+The transparency scenario covers:
+
+1. trusted Ed25519 checkpoint and dual-witness public-key registration
+2. transparency log creation with `witness_quorum=2` and attachment of two
+   independent witness identities
+3. checkpoint growth from tree size 1 to 2 with a valid RFC 6962 consistency
+   proof: checkpoint 1 carries two witness attestations, and checkpoint 2 is a
+   signed note with a verified waxing-style cosignature plus one attestation
+   (distinct-witness quorum 2 satisfied across both channels)
+4. gossip event with verified provenance, cross-log witness coverage totals,
+   and verified log posture before revocation (`verification_status:
+   "verified"`, `checkpoint_chain.status: "verified"`)
+5. conflicting same-size peer observation producing
+   `same_size_different_root` disagreement evidence and
+   `verification_status: "consistency_failure"`
+6. API-only witness revocation recording global revocation metadata and
+   immediately reducing current-checkpoint quorum and verification to
+   unsatisfied (`valid_witness_count: 1`, `witness_quorum_met: false`,
+   revoked witness `missing_witness`, trusted witness still verified), with
+   revoked-witness gossip rejected fail-closed
+7. timeline event coverage (`checkpoint`, `observation`,
+   `witness_attestation`, `gossip`, `disagreement`)
+8. optional reopen: a fresh service over a reopened adapter must read the
+   same log, checkpoint/gossip history, witness revocation metadata,
+   current-trust verification verdict and disagreements, coverage totals,
+   and timeline
+
 ## Backends exercised
 
 - **In-memory baseline** — `service/api/tests/unit/time-aware-backend-pack.test.ts`,
-  `service/api/tests/unit/tuf-backend-pack.test.ts`, and
-  `service/api/tests/unit/governance-backend-pack.test.ts`
+  `service/api/tests/unit/tuf-backend-pack.test.ts`,
+  `service/api/tests/unit/governance-backend-pack.test.ts`, and
+  `service/api/tests/unit/transparency-backend-pack.test.ts`
 - **JSON-file graph + reopen** — same test files; state files are reopened
   through fresh `JsonFileGraphStore` instances
 - **D1 graph lane via file-backed SQLite + reopen** — same test files; the
@@ -112,7 +144,7 @@ The governance scenario covers:
   lease is held externally); the Cloudflare API Worker test exercises the same
   lease path over the real D1 binding (`wrangler.api.toml` enables it)
 - **Live SPARQL** — `service/api/tests/e2e/api-sparql-live.test.ts` (the
-  `service/api e2e (live SPARQL against Fuseki)` CI job) runs all three packs
+  `service/api e2e (live SPARQL against Fuseki)` CI job) runs all four packs
   directly over `SparqlGraphStore` against Fuseki and clears the dataset before
   and after each run
 
@@ -121,7 +153,7 @@ The governance scenario covers:
 ```bash
 # always-on in-memory, JSON-file, D1/SQLite, and write-gate pack tests
 cd service/api
-npm test -- tests/unit/time-aware-backend-pack.test.ts tests/unit/tuf-backend-pack.test.ts tests/unit/governance-backend-pack.test.ts
+npm test -- tests/unit/time-aware-backend-pack.test.ts tests/unit/tuf-backend-pack.test.ts tests/unit/governance-backend-pack.test.ts tests/unit/transparency-backend-pack.test.ts
 
 # live SPARQL packs (requires a reachable Fuseki dataset)
 ENABLE_LIVE_SPARQL_E2E=1 \
@@ -148,5 +180,8 @@ npm run test:live-sparql
   legacy JSON ontology/policy packages to keep the scenario sidecar-free; the
   sidecar-backed SHACL-AF and authored OWL paths stay covered by their focused
   suites.
+- The transparency pack uses Ed25519 keys and deterministic checkpoint/gossip
+  fixtures only; sidecar reconciliation, native tlog-tiles serving, and
+  governance-companion comparison stay covered by their focused suites.
 - The packs are conformance scenarios, not load/performance benchmarks or
   substitutes for the focused unit/API suites.

@@ -282,7 +282,7 @@ Implemented now already includes:
 The remaining gaps are things like:
 - `sh:js` and other unsupported node-expression operators (refused at registration; SHACL-SPARQL and SHACL-AF are implemented — hybrid `shacl-engine` adapter plus the pyshacl runtime sidecar, including the bounded `sh:expression` node-expression subset: `sh:this`/constants, simple sg `sh:path`, `sh:union`/`sh:intersection`, `sh:filterShape`/`sh:nodes`, and calls to declared `sh:SPARQLFunction`s)
 - scheduled gossip to a broader external monitor network beyond configured peers (the peer checkpoint dialer is implemented — see below)
-- larger realistic sample-graph fixtures and additional persistent-backend validation packs beyond the time-aware/reclamation and TUF metadata/client-state packs
+- larger realistic sample-graph fixtures and additional persistent-backend validation packs beyond the time-aware/reclamation, TUF metadata/client-state, governance/certification, and transparency/witness packs
 
 (Shipped since this list was first written: PROV-O JSON-LD export + canonical-RDF provenance signatures; the native RFC 6962 companion log with tlog-tiles read API and registry-side reconciliation; key-rotation policy enforcement + trust-root-posture report; external witness gossip transport — the sidecar dialer fetches configured peer logs' tlog-tiles checkpoints and submits them as peer observations, registry-verified fail-closed.)
 
