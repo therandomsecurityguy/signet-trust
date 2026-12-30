@@ -99,6 +99,14 @@ All tools are read-only. The canonical list is the source of truth
   fall outside the bounds; optional `valid_at`/`transaction_as_of` filters hide
   the focus commit (`COMMIT_NOT_FOUND`) and ancestors; invalid bounds return
   `VALIDATION_ERROR`; no writes
+- `registry.get_commit_descendants` — read-only bounded breadth-first reverse
+  descendants graph for `commit_id`: optional `max_depth` (1..25, default 10)
+  and `max_nodes` (1..500, default 200), returning the focus `commit`,
+  minimum-depth sorted `descendants` (`{ commit, depth }`), sorted `child_edges`
+  (`{ parent_commit_urn, child_commit_urn }`), and `truncated` when matching
+  children fall outside the bounds; optional `valid_at`/`transaction_as_of`
+  filters hide the focus commit (`COMMIT_NOT_FOUND`) and descendants; invalid
+  bounds return `VALIDATION_ERROR`; no writes
 - `registry.get_pointer_timeline` — read-only bounded pointer activity
   timeline over immutable ref and workspace history records: newest-first
   `entries` (with pointer kind/name/version, operation, author, `recorded_at`,
