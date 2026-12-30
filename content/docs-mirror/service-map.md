@@ -110,7 +110,7 @@ Current responsibilities:
 - expose read-only time-aware navigation and planning as
   `registry.list_commits`, `registry.get_commit`, `registry.get_commit_diff`,
   `registry.get_commit_ancestry`, `registry.get_commit_descendants`,
-  `registry.get_pointer_timeline`,
+  `registry.get_commit_merge_base`, `registry.get_pointer_timeline`,
   `registry.get_artifact_manifest_diff`, `registry.list_refs`,
   `registry.get_ref`, `registry.list_ref_history`, `registry.list_tags`, `registry.get_tag`,
   `registry.list_workspaces`, `registry.get_workspace`,
@@ -273,6 +273,7 @@ Current responsibilities:
   - read manifest-first commit/manifest diff views (`GET /v1/time-aware/commits/{commitId}/diff` and `GET /v1/time-aware/manifests/{manifestId}/diff`, exposed via SDK/Python/CLI/MCP/webapp)
   - read bounded deterministic commit ancestry graphs (`GET /v1/time-aware/commits/{commitId}/ancestry` with optional depth/node bounds and temporal filters, exposed via SDK/Python/CLI/MCP/webapp)
   - read bounded deterministic commit descendants graphs (`GET /v1/time-aware/commits/{commitId}/descendants` with optional depth/node bounds and temporal filters, exposed via SDK/Python/CLI/MCP/webapp)
+  - read bounded deterministic commit merge bases (`GET /v1/time-aware/commits/{commitId}/merge-base?other_commit_id=<id>` with optional depth/node bounds and temporal filters, exposed via SDK/Python/CLI/MCP/webapp)
   - read a bounded pointer activity timeline across ref and workspace immutable history (`GET /v1/time-aware/timeline` with optional pointer kind/name, author, inclusive recorded-at bounds, temporal filters, and limit/offset pagination, exposed via SDK/Python/CLI/MCP/webapp)
   - sweep due active workspaces in deterministic bounded order with append-only expiry history (`POST /v1/time-aware/workspaces/expire-due`, opt-in Helm `workspaceExpiry` CronJob and Cloudflare `WORKSPACE_EXPIRY_ENABLED`/`WORKSPACE_EXPIRY_LIMIT` scheduled lane)
   - opt-in TS/Python SDK and CLI write commands (`--file <json> --api-token <token>`) wrapping the API-only time-aware authoring, pointer/workspace lifecycle, and GC job write routes; MCP and webapp remain read-only
@@ -374,7 +375,8 @@ Current responsibilities:
 - anonymous read-only time-aware navigation page at `/time-aware` over
   `GET /v1/time-aware/commits`, `/commits/{commitId}`,
   `/commits/{commitId}/diff`, `/commits/{commitId}/ancestry`,
-  `/commits/{commitId}/descendants`, `/v1/time-aware/timeline`, `/refs`,
+  `/commits/{commitId}/descendants`, `/commits/{commitId}/merge-base`,
+  `/v1/time-aware/timeline`, `/refs`,
   `/refs/{refName}`, `/refs/{refName}/history`, `/tags`, `/tags/{tagName}`,
   `/workspaces`, `/workspaces/{workspaceId}`, and
   `/workspaces/{workspaceId}/history`: optional `valid_at`/`transaction_as_of`
@@ -383,11 +385,11 @@ Current responsibilities:
   `pointer_kind` (`ref`/`workspace`)/`pointer_name` (≤500)/`author` (≤200)/
   `since`/`until` (ISO-like ≤100)/`limit` (1..200)/`offset` (≥0), and
   `commit_urn`/`base_commit_urn` list filters,
-  plus optional exact detail selections `commit_id`/`base_commit_id`/`ref_name`/
+  plus optional exact detail selections `commit_id`/`base_commit_id`/`other_commit_id`/`ref_name`/
   `tag_name`/`workspace_id` (≤500) validated locally with 400 and no API call
   on invalid input; renders list summaries with inspect links,
   commit/ref/tag/workspace detail sections, a manifest-first commit diff panel,
-  bounded commit ancestry and descendants panels, a bounded pointer activity timeline panel,
+  bounded commit ancestry, descendants, and merge-base panels, a bounded pointer activity timeline panel,
   the selected ref's pointer history panel,
   and the selected workspace's lifecycle history panel;
   failures fail soft per section; missing selections retain lists and
