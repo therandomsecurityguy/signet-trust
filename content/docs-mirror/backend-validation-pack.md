@@ -121,8 +121,10 @@ The transparency scenario covers:
    revoked-witness gossip rejected fail-closed
 7. timeline event coverage (`checkpoint`, `observation`,
    `witness_attestation`, `gossip`, `disagreement`)
-8. optional reopen: a fresh service over a reopened adapter must read the
-   same log, checkpoint/gossip history, witness revocation metadata,
+8. API-only transparency-log revocation recording idempotent revocation
+   metadata and forcing verification to fail closed with `log_revoked`
+9. optional reopen: a fresh service over a reopened adapter must read the
+   same log, checkpoint/gossip history, witness/log revocation metadata,
    current-trust verification verdict and disagreements, coverage totals,
    and timeline
 
