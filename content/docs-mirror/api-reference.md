@@ -482,6 +482,7 @@ input); none of these surfaces writes metadata or exposes signing keys.
 | GET | `/v1/transparency-logs/{logId}/timeline` | Log timeline |
 | POST | `/v1/transparency-logs` | Create transparency log |
 | POST | `/v1/transparency-logs/{logId}/witnesses` | Add witness |
+| POST | `/v1/transparency-logs/{logId}/witnesses/{witnessId}/revoke` | Revoke a transparency witness (API-only write) |
 | POST | `/v1/transparency-logs/{logId}/checkpoints` | Register checkpoint |
 | POST | `/v1/transparency-logs/{logId}/observations` | Record observation |
 | POST | `/v1/transparency-logs/reconcile` | Reconcile a publication against the native companion log |
@@ -522,12 +523,14 @@ inconsistent and the chain `consistency_failure`. The analysis is read-only and
 does not change `verification_status`.
 
 **Gossip provenance is fail-closed.** Gossip requires both witnesses to be
-attached to the log (`TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS`), the source
-witness to hold cryptographic evidence for the checkpoint — a valid
+attached to the log and currently trusted (identity `trusted`, in-window, and
+bound to a currently-trusted key; `TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS`), the
+source witness to hold cryptographic evidence for the checkpoint — a valid
 attestation or verified note cosignature (`TRANSPARENCY_GOSSIP_UNVERIFIED_SOURCE`)
-— and relay claims to be verifiable: `relayed_by_id` must resolve to a prior
-gossip event delivering the same checkpoint to the source witness
-(`TRANSPARENCY_GOSSIP_RELAY_UNVERIFIED`) and `relay_hop_count`, when
+— and relay claims to be verifiable: `relayed_by_id` must resolve to a
+currently-trusted witness with a prior gossip event delivering the same
+checkpoint to the source witness (`TRANSPARENCY_GOSSIP_RELAY_UNVERIFIED`) and
+`relay_hop_count`, when
 provided, must equal the verified chain depth (`TRANSPARENCY_GOSSIP_RELAY_HOP_INVALID`;
 direct gossip is depth 1). Verified chains are recorded as
 `relayed_from_event_urn` and surfaced on the log timeline.
@@ -553,11 +556,27 @@ hint). Unknown signer lines are stored as `unmatched`; a matched key with an
 invalid signature or an ambiguous match across witnesses fails the
 submission closed with `CHECKPOINT_COSIGNATURE_INVALID`. Witness quorum
 counts **distinct** witnesses across valid attestations and verified
-cosignatures (`valid_witness_count`), so one witness can never satisfy a
-quorum alone. Witness independence is enforced at attachment: a second
-witness id bound to the same key material (same key reference or identical
-PEM) on one log is rejected with `TRANSPARENCY_WITNESS_DUPLICATE_KEY`; the
-same key may witness different logs.
+cosignatures (`valid_witness_count`, and `witness_quorum_met` in the
+verification read), so one witness can never satisfy a quorum alone. Only
+attestations from witnesses attached to the log and currently trusted
+(in-window, bound to a currently-trusted key) count. Witness independence is
+enforced at attachment: a second witness id bound to the same key material
+(same key reference or identical PEM) on one log is rejected with
+`TRANSPARENCY_WITNESS_DUPLICATE_KEY`; the same key may witness different
+logs.
+
+**Witness revocation** is an API-only management write (`transparency-logs:write`):
+`POST /v1/transparency-logs/{logId}/witnesses/{witnessId}/revoke` with
+`{ author, reason? }` marks the attached witness identity `revoked` and records
+`revoked_at` / `revoked_by` / optional `revoked_reason` (idempotent; missing
+logs return `TRANSPARENCY_LOG_NOT_FOUND`, missing or unattached witnesses
+return `TRANSPARENCY_WITNESS_NOT_FOUND`, and re-attaching a revoked witness
+identity fails with `TRANSPARENCY_WITNESS_REVOKED`). Witness identities are
+global across logs: revocation takes effect immediately on every log for
+current checkpoint witness counts/quorum, verification `witness_checks` and
+`witness_quorum_met`, note-cosignature matching, and gossip source/target/relay
+trust checks. Log detail witnesses expose the revocation metadata; these
+reads remain read-only and no MCP/SDK/CLI write controls are added.
 
 **Cross-log witness coverage** is read-only observability:
 `GET /v1/transparency-logs/witness/coverage` lists every witness attached
